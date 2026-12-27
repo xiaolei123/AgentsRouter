@@ -23,7 +23,7 @@ export const TabsTrigger = forwardRef<ElementRef<typeof TabsPrimitive.Trigger>, 
       className={cn(
         'inline-flex h-7 items-center justify-center whitespace-nowrap rounded-[6px] px-3 text-sm font-medium text-label-2 outline-none',
         'transition-[background-color,color,box-shadow] duration-150 ease-fluid hover:text-label',
-        'data-[state=active]:bg-panel data-[state=active]:text-label data-[state=active]:shadow-control',
+        'tab-trigger data-[state=active]:text-label data-[state=active]:shadow-control',
         focusRing,
         className,
       )}

@@ -11,6 +11,7 @@
 //! - `service-init-failed`
 
 mod commands;
+mod window_state;
 
 use std::sync::Arc;
 
@@ -258,18 +259,28 @@ pub fn run() {
             commands::copy_text,
         ])
         .on_window_event(|window, event| {
-            // 关窗只是隐藏到托盘，退出请走托盘菜单。
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == MAIN_WINDOW {
+            match event {
+                // 关窗只是隐藏到托盘，退出请走托盘菜单。
+                WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
                     api.prevent_close();
+                    window_state::save_current(window);
                     if let Err(err) = window.hide() {
                         tracing::warn!(error = %err, "隐藏主窗口失败");
                     }
                 }
+                // 记住主窗口大小，下次启动恢复。
+                WindowEvent::Resized(size) if window.label() == MAIN_WINDOW => {
+                    window_state::record_resize(window, *size);
+                }
+                _ => {}
             }
         })
         .setup(|app| {
             build_tray(app)?;
+            window_state::start_saver(app.handle());
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                window_state::restore(&window.as_ref().window());
+            }
             spawn_service_init(app.handle());
             Ok(())
         })
@@ -277,6 +288,9 @@ pub fn run() {
         .expect("构建 Tauri 应用失败")
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {
+                if let Some(window) = app_handle.get_webview_window(MAIN_WINDOW) {
+                    window_state::save_current(&window.as_ref().window());
+                }
                 // 退出时停服务（托盘"退出"已经异步停过一次，这里兜底）。
                 if let Ok(service) = app_handle.state::<AppState>().service() {
                     let _ = tauri::async_runtime::block_on(service.stop_server());

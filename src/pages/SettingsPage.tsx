@@ -10,10 +10,12 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Notice } from '@/components/ui/Notice';
+import { Segmented } from '@/components/ui/Segmented';
 import { Switch } from '@/components/ui/Switch';
 import { t } from '@/i18n/zh';
 import { api } from '@/lib/api';
 import { maskKey } from '@/lib/format';
+import { setThemePreference, useThemePreference } from '@/lib/theme';
 import type { Settings } from '@/lib/types';
 import {
   KEYS,
@@ -112,6 +114,7 @@ export function SettingsPage({ focusPortSignal = 0 }: SettingsPageProps) {
   const [catalogMessage, setCatalogMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
     null,
   );
+  const themePreference = useThemePreference();
   const portInputRef = useRef<HTMLInputElement>(null);
   const handledFocusSignal = useRef(0);
 
@@ -275,6 +278,23 @@ export function SettingsPage({ focusPortSignal = 0 }: SettingsPageProps) {
             {error}
           </Notice>
         ) : null}
+
+        <SettingsGroup label={t('settings.appearance')}>
+          <Card className="p-0">
+            <SettingsRow title={t('settings.theme')} description={t('settings.themeHint')}>
+              <Segmented
+                ariaLabel={t('settings.theme')}
+                value={themePreference}
+                onChange={setThemePreference}
+                options={[
+                  { value: 'system', label: t('settings.themeSystem') },
+                  { value: 'light', label: t('settings.themeLight') },
+                  { value: 'dark', label: t('settings.themeDark') },
+                ]}
+              />
+            </SettingsRow>
+          </Card>
+        </SettingsGroup>
 
         <SettingsGroup label="服务">
           <Card className="p-0">

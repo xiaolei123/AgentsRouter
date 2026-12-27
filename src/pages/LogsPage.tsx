@@ -106,7 +106,7 @@ function AttemptItem({
         </span>
         <span className="mt-1 w-px flex-1 bg-separator" aria-hidden />
       </div>
-      <div className="min-w-0 flex-1 rounded-[8px] border border-separator bg-panel px-2.5 py-2">
+      <div className="min-w-0 flex-1 rounded-[8px] border border-separator material-control px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-medium text-label">{vendorName(attempt.vendor_id)}</span>
           <span className="font-mono text-label-2">{attempt.upstream_model}</span>

@@ -15,6 +15,7 @@ import {
 import { renderWithProviders } from '@/test/render';
 import { shell } from '@/test/shellMock';
 import type { Settings } from '@/lib/types';
+import { setThemePreference } from '@/lib/theme';
 
 describe('SettingsPage（10.7）', () => {
   beforeEach(() => {
@@ -195,5 +196,27 @@ describe('SettingsPage（10.7）', () => {
     await user.click(screen.getByRole('button', { name: '重启服务' }));
     await waitFor(() => expect(shell.callsOf('restart_server')).toHaveLength(1));
     await waitFor(() => expect(screen.getByText('http://127.0.0.1:7789')).toBeInTheDocument());
+  });
+
+  it('外观主题：可切换跟随系统 / 浅色 / 深色，并记住选择', async () => {
+    const user = userEvent.setup();
+    setThemePreference('system');
+    renderWithProviders(<SettingsPage />);
+
+    const group = await screen.findByRole('group', { name: '主题' });
+    expect(within(group).getByRole('button', { name: '跟随系统' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(group).getByRole('button', { name: '深色' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('agentsrouter.theme')).toBe('dark');
+    expect(within(group).getByRole('button', { name: '深色' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(group).getByRole('button', { name: '浅色' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('agentsrouter.theme')).toBe('light');
+
+    await user.click(within(group).getByRole('button', { name: '跟随系统' }));
+    expect(window.localStorage.getItem('agentsrouter.theme')).toBe('system');
+    setThemePreference('system');
   });
 });

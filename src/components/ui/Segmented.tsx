@@ -33,7 +33,7 @@ export function Segmented<T extends string>({ ariaLabel, options, value, onChang
             className={cn(
               'inline-flex h-7 items-center justify-center whitespace-nowrap rounded-[6px] px-3 text-sm font-medium outline-none',
               'transition-[background-color,color,box-shadow] duration-150 ease-fluid',
-              active ? 'bg-panel text-label shadow-control' : 'text-label-2 hover:text-label',
+              active ? 'material-control text-label shadow-control' : 'text-label-2 hover:text-label',
               focusRing,
             )}
           >

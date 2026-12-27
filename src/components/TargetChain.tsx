@@ -35,7 +35,7 @@ export function TargetChain({ items, className }: TargetChainProps) {
             <span
               className={cn(
                 'inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-[8px] border px-2 py-1',
-                unhealthy ? 'border-warning/30 bg-warning-soft' : 'border-separator bg-panel',
+                unhealthy ? 'border-warning/30 bg-warning-soft' : 'material-control border-separator',
               )}
             >
               {item.healthy !== undefined ? (

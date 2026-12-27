@@ -18,9 +18,9 @@ const buttonVariants = cva(
         primary:
           'bg-accent-solid text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),var(--ar-shadow-control)] hover:bg-accent-solid-hover',
         secondary:
-          'border border-separator bg-panel text-label shadow-control hover:border-separator-strong hover:bg-fill/60',
+          'border border-separator material-control text-label shadow-control hover:border-separator-strong hover:bg-fill/60',
         ghost: 'text-label hover:bg-fill',
-        danger: 'border border-danger/25 bg-panel text-danger hover:bg-danger-soft',
+        danger: 'border border-danger/25 material-control text-danger hover:bg-danger-soft',
         link: 'text-link underline-offset-4 hover:underline',
       },
       size: {

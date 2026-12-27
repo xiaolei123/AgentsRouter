@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* 主题跟随系统，不提供手动切换。 */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* 主题由设置页选择（浅色 / 深色 / 跟随系统），解析后的结果写入 <html data-theme="...">。 */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ---------- 语义 token（浅色默认） ---------- */
 :root {
@@ -45,15 +45,17 @@
   --ar-glass-sheen: rgba(255, 255, 255, 0.38);
 
   /* Windows 11 原生亚克力窗口材质（.native-glass）下的通透表面 */
-  --ng-sidebar: rgba(248, 250, 255, 0.42);
-  --ng-toolbar: rgba(248, 250, 255, 0.38);
-  --ng-content: rgba(244, 246, 251, 0.42);
-  --ng-panel: rgba(255, 255, 255, 0.74);
-  --ng-panel-edge: rgba(255, 255, 255, 0.7);
-  --ng-sheet: rgba(250, 251, 255, 0.88);
-  --ng-float-bg: rgba(255, 255, 255, 0.82);
-  --ng-glass-edge: rgba(255, 255, 255, 0.62);
-  --ng-glass-sheen: rgba(255, 255, 255, 0.2);
+  --ng-sidebar: rgba(242, 245, 250, 0.6);
+  --ng-toolbar: rgba(242, 245, 250, 0.6);
+  --ng-toolbar-scrolled: rgba(242, 245, 250, 0.97);
+  --ng-content: rgba(242, 245, 250, 0.6);
+  --ng-panel: rgba(255, 255, 255, 0.3);
+  --ng-panel-edge: rgba(255, 255, 255, 0.52);
+  --ng-control: rgba(255, 255, 255, 0.5);
+  --ng-sheet: rgba(248, 250, 254, 0.86);
+  --ng-float-bg: rgba(250, 251, 255, 0.84);
+  --ng-glass-edge: rgba(255, 255, 255, 0.55);
+  --ng-glass-sheen: rgba(255, 255, 255, 0.18);
 
   --ar-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
   --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.05);
@@ -74,74 +76,74 @@
 }
 
 /* ---------- 深色 ---------- */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --ar-window: #1c1c1e;
-    --ar-window-gradient:
-      radial-gradient(780px 580px at 4% -6%, rgba(10, 132, 255, 0.42), transparent 64%),
-      radial-gradient(700px 540px at -6% 104%, rgba(94, 92, 230, 0.34), transparent 64%),
-      radial-gradient(740px 580px at 104% -2%, rgba(40, 200, 200, 0.28), transparent 64%),
-      radial-gradient(680px 520px at 98% 104%, rgba(10, 132, 255, 0.2), transparent 66%),
-      linear-gradient(180deg, #14161b 0%, #1c1c1e 100%);
-    --ar-panel: #2c2c2e;
-    --ar-fill: rgba(255, 255, 255, 0.08);
-    --ar-fill-strong: rgba(255, 255, 255, 0.14);
-    --ar-label: #f5f5f7;
-    --ar-label-2: #a1a1a6;
-    --ar-label-3: #98989d;
-    --ar-separator: rgba(255, 255, 255, 0.14);
-    --ar-separator-strong: rgba(255, 255, 255, 0.26);
-    --ar-accent: #0a84ff;
-    --ar-accent-solid: #0a6ed6;
-    --ar-accent-solid-hover: #0a72d9;
-    --ar-accent-soft: rgba(10, 132, 255, 0.18);
-    --ar-link: #5cadff;
-    --ar-success: #30d158;
-    --ar-success-fill: #30d158;
-    --ar-success-soft: rgba(48, 209, 88, 0.14);
-    --ar-warning: #ff9f0a;
-    --ar-warning-fill: #ff9f0a;
-    --ar-warning-soft: rgba(255, 159, 10, 0.14);
-    --ar-danger: #ff7a72;
-    --ar-danger-fill: #ff453a;
-    --ar-danger-soft: rgba(255, 69, 58, 0.16);
-    --ar-brand: #2dd4bf;
+  --ar-window: #1c1c1e;
+  --ar-window-gradient:
+    radial-gradient(780px 580px at 4% -6%, rgba(10, 132, 255, 0.42), transparent 64%),
+    radial-gradient(700px 540px at -6% 104%, rgba(94, 92, 230, 0.34), transparent 64%),
+    radial-gradient(740px 580px at 104% -2%, rgba(40, 200, 200, 0.28), transparent 64%),
+    radial-gradient(680px 520px at 98% 104%, rgba(10, 132, 255, 0.2), transparent 66%),
+    linear-gradient(180deg, #14161b 0%, #1c1c1e 100%);
+  --ar-panel: #2c2c2e;
+  --ar-fill: rgba(255, 255, 255, 0.08);
+  --ar-fill-strong: rgba(255, 255, 255, 0.14);
+  --ar-label: #f5f5f7;
+  --ar-label-2: #a1a1a6;
+  --ar-label-3: #98989d;
+  --ar-separator: rgba(255, 255, 255, 0.14);
+  --ar-separator-strong: rgba(255, 255, 255, 0.26);
+  --ar-accent: #0a84ff;
+  --ar-accent-solid: #0a6ed6;
+  --ar-accent-solid-hover: #0a72d9;
+  --ar-accent-soft: rgba(10, 132, 255, 0.18);
+  --ar-link: #5cadff;
+  --ar-success: #30d158;
+  --ar-success-fill: #30d158;
+  --ar-success-soft: rgba(48, 209, 88, 0.14);
+  --ar-warning: #ff9f0a;
+  --ar-warning-fill: #ff9f0a;
+  --ar-warning-soft: rgba(255, 159, 10, 0.14);
+  --ar-danger: #ff7a72;
+  --ar-danger-fill: #ff453a;
+  --ar-danger-soft: rgba(255, 69, 58, 0.16);
+  --ar-brand: #2dd4bf;
 
-    --ar-sidebar: rgba(20, 22, 28, 0.56);
-    --ar-toolbar: rgba(18, 20, 26, 0.54);
-    --ar-float-bg: rgba(40, 42, 48, 0.78);
-    --ar-glass-edge: rgba(255, 255, 255, 0.16);
-    --ar-glass-sheen: rgba(255, 255, 255, 0.07);
+  --ar-sidebar: rgba(20, 22, 28, 0.56);
+  --ar-toolbar: rgba(18, 20, 26, 0.54);
+  --ar-float-bg: rgba(40, 42, 48, 0.78);
+  --ar-glass-edge: rgba(255, 255, 255, 0.16);
+  --ar-glass-sheen: rgba(255, 255, 255, 0.07);
 
-    --ng-sidebar: rgba(22, 24, 30, 0.4);
-    --ng-toolbar: rgba(20, 22, 28, 0.36);
-    --ng-content: rgba(26, 28, 32, 0.44);
-    --ng-panel: rgba(44, 44, 46, 0.66);
-    --ng-panel-edge: rgba(255, 255, 255, 0.12);
-    --ng-sheet: rgba(40, 42, 48, 0.88);
-    --ng-float-bg: rgba(40, 42, 48, 0.82);
-    --ng-glass-edge: rgba(255, 255, 255, 0.14);
-    --ng-glass-sheen: rgba(255, 255, 255, 0.05);
+  --ng-sidebar: rgba(22, 24, 29, 0.58);
+  --ng-toolbar: rgba(22, 24, 29, 0.58);
+  --ng-toolbar-scrolled: rgba(22, 24, 29, 0.97);
+  --ng-content: rgba(22, 24, 29, 0.58);
+  --ng-panel: rgba(255, 255, 255, 0.06);
+  --ng-panel-edge: rgba(255, 255, 255, 0.1);
+  --ng-control: rgba(255, 255, 255, 0.11);
+  --ng-sheet: rgba(34, 36, 42, 0.88);
+  --ng-float-bg: rgba(36, 38, 44, 0.86);
+  --ng-glass-edge: rgba(255, 255, 255, 0.12);
+  --ng-glass-sheen: rgba(255, 255, 255, 0.04);
 
-    --ar-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
-    --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
-    --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --ar-scrollbar: rgba(255, 255, 255, 0.26);
-    --ar-scrollbar-hover: rgba(255, 255, 255, 0.42);
+  --ar-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
+  --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --ar-scrollbar: rgba(255, 255, 255, 0.26);
+  --ar-scrollbar-hover: rgba(255, 255, 255, 0.42);
 
-    --ar-chart-1: #0a84ff;
-    --ar-chart-2: #30d158;
-    --ar-chart-3: #ff9f0a;
-    --ar-chart-4: #ff453a;
-    --ar-chart-5: #bf5af2;
-    --ar-chart-6: #40c8e0;
-    --ar-chart-7: #5e5ce6;
-    --ar-chart-8: #ffd60a;
-    --ar-chart-9: #ff375f;
-    --ar-chart-muted: #98989d;
-  }
+  --ar-chart-1: #0a84ff;
+  --ar-chart-2: #30d158;
+  --ar-chart-3: #ff9f0a;
+  --ar-chart-4: #ff453a;
+  --ar-chart-5: #bf5af2;
+  --ar-chart-6: #40c8e0;
+  --ar-chart-7: #5e5ce6;
+  --ar-chart-8: #ffd60a;
+  --ar-chart-9: #ff375f;
+  --ar-chart-muted: #98989d;
 }
 
 /* ---------- 映射到 Tailwind 语义工具类 ---------- */
@@ -222,12 +224,14 @@ body {
   overscroll-behavior: none;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 button:not(:disabled),
@@ -318,9 +322,30 @@ button:not(:disabled),
   background: var(--ar-panel);
 }
 
+/* 输入框、下拉框、次按钮等可操作控件：与面板同一材质体系，略亮一档。
+ * 放在 components 层，保证 Tailwind 的 hover:bg-* 等工具类仍能覆盖背景。 */
+@layer components {
+  .material-control {
+    background: var(--ar-panel);
+  }
+
+  .tab-trigger[data-state="active"] {
+    background: var(--ar-panel);
+  }
+
+  .native-glass .material-control {
+    background: var(--ng-control);
+  }
+
+  .native-glass .tab-trigger[data-state="active"] {
+    background: var(--ng-control);
+  }
+}
+
 /* ---------- 原生窗口材质（Windows 11 Acrylic） ----------
  * 由 App 在确认原生材质生效后给 <html> 加 .native-glass；
- * 此时页面底层透明，整窗真正透出并模糊窗口后面的画面，面板保持不透明保证可读性。 */
+ * 此时页面底层透明，整窗真正透出并模糊窗口后面的画面；背景、卡片、控件使用同一套
+ * 低反差透明度阶梯，避免出现纯白块与半透明背景并存的割裂感。 */
 html.native-glass,
 html.native-glass body {
   background: transparent;
@@ -331,26 +356,33 @@ html.native-glass body {
 }
 
 .native-glass .material-sidebar {
-  background:
-    linear-gradient(
-      180deg,
-      var(--ng-glass-sheen) 0%,
-      transparent 16%,
-      transparent 82%,
-      var(--ng-glass-sheen) 100%
-    ),
-    var(--ng-sidebar);
-  box-shadow: inset 0 1px 0 var(--ng-glass-edge);
+  /* 与内容区同一层底色，不加高光渐变与 CSS 背景模糊：
+   * Windows 11 原生 Acrylic 已负责模糊窗口后的画面，WebView2 在透明窗口上再叠
+   * backdrop-filter 会把区域冲白（实测标题栏/侧栏发白的原因）。 */
+  background: var(--ng-sidebar);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .native-glass .material-toolbar {
-  background:
-    linear-gradient(180deg, var(--ng-glass-sheen) 0%, transparent 100%),
-    var(--ng-toolbar);
-  box-shadow: inset 0 1px 0 var(--ng-glass-edge);
+  /* 顶栏在顶部时完全透明，与下方单层底材像素一致；滚动后才浮现同色磨砂底与发丝线。 */
+  background: transparent;
+  box-shadow: none;
+  border-bottom-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
-.native-glass .app-content-surface {
+.native-glass .app-content-scroll[data-scrolled] .material-toolbar {
+  background: var(--ng-toolbar-scrolled);
+  border-bottom-color: var(--ar-separator);
+}
+
+.native-glass .app-content-scroll {
   background: var(--ng-content);
 }
 
@@ -377,10 +409,8 @@ html.native-glass body {
   background-size: 14px 14px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .native-select-arrow {
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1A6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
-  }
+:root[data-theme="dark"] .native-select-arrow {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1A6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
 }
 
 /* ---------- 动效 ---------- */
@@ -470,8 +500,13 @@ html.native-glass body {
     backdrop-filter: none !important;
   }
 
-  .material-panel {
+  .material-panel,
+  .material-control,
+  .tab-trigger[data-state="active"] {
     background: var(--ar-panel) !important;
+  }
+
+  .material-panel {
     box-shadow: none !important;
   }
 
@@ -481,7 +516,7 @@ html.native-glass body {
     background: var(--ar-window) !important;
   }
 
-  html.native-glass .app-content-surface {
+  html.native-glass .app-content-scroll {
     background: var(--ar-window) !important;
   }
 }
@@ -504,8 +539,8 @@ html.native-glass body {
   }
 }
 
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
+@media (prefers-contrast: more) {
+  :root[data-theme="dark"] {
     --ar-separator: rgba(255, 255, 255, 0.4);
     --ar-separator-strong: rgba(255, 255, 255, 0.58);
     --ar-label-2: #c7c7cc;

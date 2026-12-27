@@ -149,7 +149,7 @@ export function RoutesPage() {
                   key={vendor.id}
                   className="flex items-center gap-2 border-b border-separator px-3 py-2 text-sm last:border-b-0"
                 >
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-panel text-xs font-medium tabular-nums text-label-2 shadow-control">
+                  <span className="material-control flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums text-label-2 shadow-control">
                     {index + 1}
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium text-label">{vendor.name}</span>
@@ -454,7 +454,7 @@ function AliasDialog({ rule, overview, models, onClose, onSaved }: AliasDialogPr
                 key={index}
                 className="flex items-start gap-2 rounded-[10px] border border-separator bg-fill p-2"
               >
-                <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-panel text-xs font-medium tabular-nums text-label-2 shadow-control">
+                <span className="material-control mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums text-label-2 shadow-control">
                   {index + 1}
                 </span>
                 <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,170px)_1fr]">

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
+import { applyStoredTheme } from './lib/theme';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -9,6 +10,8 @@ const queryClient = new QueryClient({
     queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 5_000 },
   },
 });
+
+applyStoredTheme();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

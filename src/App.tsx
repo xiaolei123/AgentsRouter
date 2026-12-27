@@ -16,7 +16,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import { t, type CopyKey } from '@/i18n/zh';
 import { cn, focusRing } from '@/lib/cn';
 import { toCommandError } from '@/lib/shell';
-import { useSystemTheme } from '@/lib/theme';
+import { useSystemTheme, useThemePreference } from '@/lib/theme';
 import { enableNativeGlass } from '@/lib/window';
 import { ConnectPage } from '@/pages/ConnectPage';
 import { LogsPage } from '@/pages/LogsPage';
@@ -90,21 +90,26 @@ export interface AppProps {
 export function App({ initialPage = 'vendors' }: AppProps) {
   const [page, setPage] = useState<PageId>(initialPage);
   const [focusPortSignal, setFocusPortSignal] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
   const statusQuery = useStatusQuery();
   const initQuery = useInitErrorQuery();
   useGlobalEvents();
-  const theme = useSystemTheme();
+  const systemTheme = useSystemTheme();
+  const themePreference = useThemePreference();
+  const theme = themePreference === 'system' ? systemTheme : themePreference;
 
-  // Windows 11 上启用系统级 Acrylic 窗口材质；不支持时自动保留不透明 CSS 毛玻璃。
+  // 应用主题（浅色 / 深色 / 跟随系统），并在 Windows 11 上启用 / 同步 Acrylic 窗口材质；
+  // 不支持原生材质时自动保留不透明 CSS 毛玻璃。
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
     let cancelled = false;
-    void enableNativeGlass(theme).then((supported) => {
+    void enableNativeGlass(theme, themePreference === 'system').then((supported) => {
       if (!cancelled) document.documentElement.classList.toggle('native-glass', supported);
     });
     return () => {
       cancelled = true;
     };
-  }, [theme]);
+  }, [theme, themePreference]);
 
   const queryErr = statusQuery.error ? toCommandError(statusQuery.error) : null;
   const initError = initQuery.data ?? null;
@@ -162,7 +167,11 @@ export function App({ initialPage = 'vendors' }: AppProps) {
         </aside>
 
         <div className="app-content-surface flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div
+            className="app-content-scroll flex min-h-0 flex-1 flex-col overflow-y-auto"
+            data-scrolled={scrolled ? 'true' : undefined}
+            onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 2)}
+          >
             <WindowToolbar title={t(activeLabelKey)} />
             {startupError ? (
               <div className="mx-auto w-full max-w-[1120px] px-7 pt-4 max-[980px]:px-5">

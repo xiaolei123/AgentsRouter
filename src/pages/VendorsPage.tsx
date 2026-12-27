@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
@@ -100,6 +100,46 @@ function VendorAvatar({ name }: { name: string }) {
   );
 }
 
+
+interface VendorDragRow {
+  id: string;
+  top: number;
+  height: number;
+}
+
+interface VendorDragState {
+  id: string;
+  pointerId: number;
+  startY: number;
+  offset: number;
+  startIndex: number;
+  targetIndex: number;
+  rows: VendorDragRow[];
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('button, a, input, select, textarea, label'))
+  );
+}
+
+/** 计算拖动时各行的位置偏移：被拖动的行跟随指针，其余行让出 / 填补空位。 */
+function previewOffsets(drag: VendorDragState): Map<string, number> {
+  const heightById = new Map(drag.rows.map((row) => [row.id, row.height]));
+  const originalTop = new Map(drag.rows.map((row) => [row.id, row.top]));
+  const order = drag.rows.map((row) => row.id).filter((id) => id !== drag.id);
+  order.splice(drag.targetIndex, 0, drag.id);
+  let y = drag.rows[0]?.top ?? 0;
+  const offsets = new Map<string, number>();
+  for (const id of order) {
+    const top = originalTop.get(id) ?? y;
+    offsets.set(id, y - top);
+    y += heightById.get(id) ?? 0;
+  }
+  return offsets;
+}
+
 export function VendorsPage() {
   const queryClient = useQueryClient();
   const vendorsQuery = useVendorsQuery();
@@ -116,7 +156,8 @@ export function VendorsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Vendor | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<VendorDragState | null>(null);
+  const dragRef = useRef<VendorDragState | null>(null);
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS.vendors });
@@ -157,21 +198,80 @@ export function VendorsPage() {
     applyOrder(ids);
   };
 
-  const dropOn = (targetId: string) => {
-    if (!dragId || dragId === targetId) {
-      setDragId(null);
-      return;
+  const updateDrag = (next: VendorDragState | null) => {
+    dragRef.current = next;
+    setDrag(next);
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLLIElement>, id: string) => {
+    if (event.button !== 0 || dragRef.current || isInteractiveTarget(event.target)) return;
+    const list = event.currentTarget.parentElement;
+    if (!list) return;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-vendor-row]'))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { id: element.dataset.vendorId ?? '', top: rect.top, height: rect.height };
+      })
+      .filter((row) => row.id !== '');
+    if (rows.length < 2 || rows.some((row) => row.height <= 0)) return;
+    const startIndex = vendors.findIndex((vendor) => vendor.id === id);
+    if (startIndex < 0) return;
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 无法捕获指针时仍可依赖冒泡事件。
     }
+    updateDrag({
+      id,
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      offset: 0,
+      startIndex,
+      targetIndex: startIndex,
+      rows,
+    });
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLLIElement>) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    const offset = event.clientY - current.startY;
+    const draggedRow = current.rows.find((row) => row.id === current.id);
+    if (!draggedRow) return;
+    const draggedCenter = draggedRow.top + draggedRow.height / 2 + offset;
+    let targetIndex = 0;
+    for (const row of current.rows) {
+      if (row.id === current.id) continue;
+      if (draggedCenter > row.top + row.height / 2) targetIndex += 1;
+    }
+    if (offset === current.offset && targetIndex === current.targetIndex) return;
+    updateDrag({ ...current, offset, targetIndex });
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLLIElement>, commit: boolean) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 忽略指针捕获释放失败。
+    }
+    updateDrag(null);
+    if (!commit || current.targetIndex === current.startIndex) return;
     const ids = vendors.map((vendor) => vendor.id);
-    const from = ids.indexOf(dragId);
-    const to = ids.indexOf(targetId);
-    setDragId(null);
-    if (from < 0 || to < 0) return;
+    const from = ids.indexOf(current.id);
+    if (from < 0) return;
     const [moved] = ids.splice(from, 1);
     if (moved === undefined) return;
-    ids.splice(to, 0, moved);
+    ids.splice(current.targetIndex, 0, moved);
     applyOrder(ids);
   };
+
+  const dragOffsets = drag ? previewOffsets(drag) : null;
 
   const toggleEnabled = (vendor: Vendor, enabled: boolean) => {
     setActionError(null);
@@ -233,25 +333,37 @@ export function VendorsPage() {
           {vendors.map((vendor, index) => {
             const badges = healthBadges(issues, vendor.id);
             const discovery = progress[vendor.id];
+            const isDragging = drag?.id === vendor.id;
+            const rowOffset = drag && !isDragging ? (dragOffsets?.get(vendor.id) ?? 0) : 0;
+            const rowStyle: CSSProperties | undefined = drag
+              ? isDragging
+                ? { transform: `translateY(${drag.offset}px)`, zIndex: 20 }
+                : {
+                    transform: rowOffset ? `translateY(${rowOffset}px)` : undefined,
+                    transition: 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+                  }
+              : undefined;
             return (
               <li
                 key={vendor.id}
                 data-testid={`vendor-card-${vendor.id}`}
-                draggable
-                onDragStart={(event) => {
-                  setDragId(vendor.id);
-                  event.dataTransfer?.setData('text/plain', vendor.id);
+                data-vendor-row=""
+                data-vendor-id={vendor.id}
+                onPointerDown={(event) => startDrag(event, vendor.id)}
+                onPointerMove={moveDrag}
+                onPointerUp={(event) => endDrag(event, true)}
+                onPointerCancel={(event) => endDrag(event, false)}
+                onLostPointerCapture={(event) => {
+                  if (dragRef.current?.pointerId === event.pointerId) updateDrag(null);
                 }}
-                onDragEnd={() => setDragId(null)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  dropOn(vendor.id);
-                }}
+                style={rowStyle}
                 className={cn(
-                  'border-b border-separator p-4 transition-[background-color,opacity] duration-150 ease-fluid last:border-b-0',
-                  dragId === vendor.id ? 'bg-accent-soft opacity-70' : 'bg-transparent hover:bg-fill/40',
-                  !vendor.enabled && 'opacity-75',
+                  'border-b border-separator p-4 last:border-b-0',
+                  isDragging
+                    ? 'material-control relative z-20 cursor-grabbing rounded-panel border-transparent shadow-float'
+                    : 'bg-transparent transition-[background-color,opacity] duration-150 ease-fluid hover:bg-fill/40',
+                  drag && 'select-none',
+                  !vendor.enabled && !isDragging && 'opacity-75',
                 )}
               >
                 <div className="flex items-start gap-3">
@@ -315,20 +427,6 @@ export function VendorsPage() {
                       <span className="inline-block size-1 rounded-full bg-separator-strong" aria-hidden />
                       <span>代理：{proxyText(vendor)}</span>
                     </div>
-
-                    <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-label-2">
-                      {vendor.endpoints.map((endpoint) => (
-                        <li key={endpoint.protocol} className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="text-label-2">{protocolLabel(endpoint.protocol)}</span>
-                          <span
-                            className="break-all font-mono text-label"
-                            title={`${endpoint.base_url}# 结尾表示原样使用`}
-                          >
-                            {displayBaseUrl(endpoint.base_url)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
 
                     <VendorCardActions
                       vendor={vendor}
@@ -622,8 +720,8 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
                     className={cn(
                       'rounded-[8px] border px-3 py-2 text-left text-sm outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-fluid focus-visible:ring-[3px] focus-visible:ring-accent/35',
                       active
-                        ? 'border-accent/40 bg-panel text-label shadow-control'
-                        : 'border-transparent text-label hover:border-separator hover:bg-panel',
+                        ? 'material-control border-accent/40 text-label shadow-control'
+                        : 'border-transparent text-label hover:border-separator hover:bg-fill',
                     )}
                   >
                     <span className="block font-medium">{preset.name}</span>

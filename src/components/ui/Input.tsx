@@ -2,7 +2,7 @@ import { forwardRef, type InputHTMLAttributes, type TextareaHTMLAttributes } fro
 import { cn, focusRing } from '@/lib/cn';
 
 const fieldBase = cn(
-  'w-full rounded-control border bg-panel text-sm text-label outline-none transition-[border-color,box-shadow,background-color,color] duration-150 ease-fluid placeholder:text-label-3 disabled:cursor-not-allowed disabled:opacity-50',
+  'w-full rounded-control border material-control text-sm text-label outline-none transition-[border-color,box-shadow,background-color,color] duration-150 ease-fluid placeholder:text-label-3 disabled:cursor-not-allowed disabled:opacity-50',
   'border-separator hover:border-separator-strong focus:border-accent focus:ring-[3px] focus:ring-accent/30',
   focusRing,
 );

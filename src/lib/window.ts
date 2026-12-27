@@ -89,14 +89,21 @@ async function isWindows11(): Promise<boolean> {
  * 返回 true 表示已成功应用原生材质，调用方应给 <html> 加上 `native-glass`，
  * 让页面底层透明、真正透出并模糊窗口后面的画面；Windows 10 或调用失败时
  * 返回 false，界面继续使用不透明的 CSS 毛玻璃降级方案。
+ *
+ * followSystem 为 true 时窗口主题交还给系统；否则按用户选择的浅色 / 深色
+ * 设置窗口主题，让 DWM 亚克力背景跟随应用内主题。
  */
-export async function enableNativeGlass(_theme: 'light' | 'dark'): Promise<boolean> {
+export async function enableNativeGlass(theme: 'light' | 'dark', followSystem = false): Promise<boolean> {
   if (!runningInShell() || !(await isWindows11())) return false;
   const win = await currentWindow();
   if (!win) return false;
   try {
     const { Effect } = await import('@tauri-apps/api/window');
-    // Acrylic 的系统背景会跟随窗口 / 系统深浅色；重复调用可在主题切换后重新应用。
+    try {
+      await win.setTheme(followSystem ? null : theme);
+    } catch {
+      // 无法切换窗口主题时忽略，仍尝试应用原生材质。
+    }
     await win.setEffects({ effects: [Effect.Acrylic] });
     return true;
   } catch {

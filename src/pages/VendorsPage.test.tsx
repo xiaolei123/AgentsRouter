@@ -21,7 +21,7 @@ describe('VendorsPage（10.2）', () => {
     shell.install(defaultHandlers());
   });
 
-  it('展示厂商列表、密钥掩码、健康标记与协议端点', async () => {
+  it('展示厂商列表、密钥掩码与健康标记，不显示接口地址', async () => {
     shell.set('health_issues', () => [healthIssueFixture]);
     renderWithProviders(<VendorsPage />);
 
@@ -33,9 +33,8 @@ describe('VendorsPage（10.2）', () => {
       'title',
       expect.stringContaining('余额不足'),
     );
-    expect(within(cardA).getByText(/https:\/\/api\.a\.example\/v1/)).toBeInTheDocument();
-    expect(within(cardA).getByText(/https:\/\/api\.a\.example\/anthropic/)).toBeInTheDocument();
-    expect(within(cardA).getByText('Chat Completions')).toBeInTheDocument();
+    expect(cardA.textContent).not.toContain('api.a.example');
+    expect(cardA.textContent).not.toContain('Chat Completions');
 
     const cardB = screen.getByTestId('vendor-card-v_b');
     expect(within(cardB).getByText('健康')).toBeInTheDocument();
@@ -234,12 +233,36 @@ describe('VendorsPage（10.2）', () => {
       expect(within(list).getAllByRole('listitem')[0]).toHaveAttribute('data-testid', 'vendor-card-v_b'),
     );
 
-    // 把厂商甲拖到厂商乙的位置，恢复到原顺序。
+    // 把厂商甲拖到厂商乙的位置：拖动过程中厂商乙上移让位，松手后提交新顺序。
     const cardA = within(list).getByTestId('vendor-card-v_a');
     const cardB = within(list).getByTestId('vendor-card-v_b');
-    fireEvent.dragStart(cardA);
-    fireEvent.dragOver(cardB);
-    fireEvent.drop(cardB);
+    const rect = (top: number, height: number) =>
+      ({
+        x: 0,
+        y: top,
+        top,
+        left: 0,
+        right: 500,
+        bottom: top + height,
+        width: 500,
+        height,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    // 当前列表顺序是 [厂商乙, 厂商甲]，把厂商甲向上拖回第一位。
+    cardB.getBoundingClientRect = () => rect(0, 100);
+    cardA.getBoundingClientRect = () => rect(100, 100);
+
+    // jsdom 没有 PointerEvent，用 MouseEvent 补上 pointerId 触发同一套原生事件。
+    const pointer = (type: string, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientY });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(cardA, pointer('pointerdown', 150));
+    fireEvent(cardA, pointer('pointermove', 30));
+    expect(cardB.style.transform).toBe('translateY(100px)');
+
+    fireEvent(cardA, pointer('pointerup', 30));
     await waitFor(() =>
       expect(shell.callsOf('reorder_vendors')).toEqual([
         { ids: ['v_b', 'v_a'] },

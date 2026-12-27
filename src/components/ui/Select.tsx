@@ -15,7 +15,7 @@ export const SelectTrigger = forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-8 w-full items-center justify-between gap-2 rounded-control border border-separator bg-panel px-2.5 text-sm text-label outline-none',
+      'flex h-8 w-full items-center justify-between gap-2 rounded-control border border-separator material-control px-2.5 text-sm text-label outline-none',
       'transition-[border-color,box-shadow,background-color,color] duration-150 ease-fluid data-[placeholder]:text-label-3',
       'hover:border-separator-strong focus:border-accent focus:ring-[3px] focus:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50',
       focusRing,
