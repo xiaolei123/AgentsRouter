@@ -1,0 +1,20 @@
+[workspace]
+# resolver 3 会按 rust-version 挑选兼容的依赖版本，避免依赖要求比本机更新的编译器。
+resolver = "3"
+members = ["crates/ar-core", "src-tauri"]
+default-members = ["crates/ar-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"

@@ -1,0 +1,82 @@
+{
+  "model": "gpt-5-codex",
+  "instructions": "You are Codex, based on GPT-5. You are running as a coding agent in the Codex CLI on a user's computer.",
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [{ "type": "input_text", "text": "Fix the failing test in src/lib.rs" }]
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_6ubk",
+      "summary": [{ "type": "summary_text", "text": "I need to see the test file first." }],
+      "encrypted_content": "gAAAAABofv3QldLCl7euV4DFftCKBgfXaKvMQ3VJch10QZm6V0pW2H9TddvZKlZFTEGm4Qa5kpPK"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_68fl",
+      "call_id": "call_9kQ1",
+      "name": "shell",
+      "arguments": "{\"command\":[\"cat\",\"src/lib.rs\"],\"workdir\":\"/repo\",\"timeout_ms\":10000}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_9kQ1",
+      "output": "pub fn add(a: i32, b: i32) -> i32 { a - b }"
+    },
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [{ "type": "input_text", "text": "<environment_context>cwd=/repo</environment_context>" }]
+    },
+    {
+      "type": "custom_tool_call",
+      "call_id": "call_pA2x",
+      "name": "apply_patch",
+      "input": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-    a - b\n+    a + b\n*** End Patch"
+    },
+    {
+      "type": "custom_tool_call_output",
+      "call_id": "call_pA2x",
+      "output": "Success. Updated the following files:\nM src/lib.rs"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "shell",
+      "description": "Runs a shell command and returns its output.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": { "type": "array", "items": { "type": "string" } },
+          "workdir": { "type": "string" },
+          "timeout_ms": { "type": "number" }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "type": "custom",
+      "name": "apply_patch",
+      "description": "Use the `apply_patch` tool to edit files.",
+      "format": {
+        "type": "grammar",
+        "syntax": "lark",
+        "definition": "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\nend_patch: \"*** End Patch\" LF?"
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "parallel_tool_calls": false,
+  "reasoning": { "effort": "medium", "summary": "auto" },
+  "text": { "verbosity": "medium" },
+  "store": false,
+  "stream": true,
+  "include": ["reasoning.encrypted_content"],
+  "prompt_cache_key": "7f3c2a1e-9b4d-4c6a-8e2f-1d5b9a0c3e7f",
+  "truncation": "auto"
+}

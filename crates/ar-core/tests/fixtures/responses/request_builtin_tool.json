@@ -1,0 +1,17 @@
+{
+  "model": "gpt-5",
+  "input": [
+    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "What changed in Rust 1.85?" }] }
+  ],
+  "tools": [
+    { "type": "web_search" },
+    {
+      "type": "function",
+      "name": "open_page",
+      "description": "Open a URL and return its text.",
+      "parameters": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "strict": false
+    }
+  ],
+  "stream": true
+}

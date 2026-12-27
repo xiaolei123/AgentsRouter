@@ -1,0 +1,82 @@
+// 桌面外壳命令的类型化封装：界面只通过这里与 Rust 服务层通信。
+import { callCommand } from '@/lib/shell';
+import type {
+  CatalogUpdate,
+  ConnectInfo,
+  HealthIssue,
+  ModelOverride,
+  ModelView,
+  OutletTestResult,
+  Preset,
+  ProbeOutcome,
+  RefreshOutcome,
+  RequestLog,
+  RouteOverview,
+  RouteRule,
+  ServerStatus,
+  Settings,
+  StatsRange,
+  StatsSummary,
+  UsageSummary,
+  Vendor,
+  ModelView as Model,
+} from '@/lib/types';
+
+export const api = {
+  // 服务状态与控制
+  serviceStatus: () => callCommand<ServerStatus>('service_status'),
+  serviceInitError: () => callCommand<{ code: string; message: string } | null>('service_init_error'),
+  startServer: () => callCommand<ServerStatus>('start_server'),
+  stopServer: () => callCommand<ServerStatus>('stop_server'),
+  restartServer: () => callCommand<ServerStatus>('restart_server'),
+  connectInfo: () => callCommand<ConnectInfo>('connect_info'),
+
+  // 设置
+  getSettings: () => callCommand<Settings>('get_settings'),
+  updateSettings: (settings: Settings) => callCommand<Settings>('update_settings', { settings }),
+  regenerateAccessKey: () => callCommand<Settings>('regenerate_access_key'),
+  autostartEnabled: () => callCommand<boolean>('autostart_enabled'),
+  setAutostart: (enabled: boolean) => callCommand<void>('set_autostart', { enabled }),
+
+  // 厂商
+  listVendors: () => callCommand<Vendor[]>('list_vendors'),
+  saveVendor: (vendor: Vendor) => callCommand<Vendor>('save_vendor', { vendor }),
+  deleteVendor: (id: string) => callCommand<void>('delete_vendor', { id }),
+  setVendorEnabled: (id: string, enabled: boolean) => callCommand<Vendor>('set_vendor_enabled', { id, enabled }),
+  reorderVendors: (ids: string[]) => callCommand<void>('reorder_vendors', { ids }),
+  createVendorFromPreset: (presetId: string, apiKey: string, name?: string) =>
+    callCommand<Vendor>('create_vendor_from_preset', { presetId, apiKey, name: name ?? null }),
+  testVendorConnection: (vendor: Vendor) => callCommand<ProbeOutcome>('test_vendor_connection', { vendor }),
+  recoverVendorHealth: (id: string) => callCommand<HealthIssue[]>('recover_vendor_health', { id }),
+  healthIssues: () => callCommand<HealthIssue[]>('health_issues'),
+  listPresets: () => callCommand<Preset[]>('list_presets'),
+
+  // 模型
+  refreshVendorModels: (vendorId: string) => callCommand<RefreshOutcome>('refresh_vendor_models', { vendorId }),
+  listModels: () => callCommand<Model[]>('list_models'),
+  setModelOverride: (vendorId: string, modelId: string, value: ModelOverride) =>
+    callCommand<void>('set_model_override', { vendorId, modelId, value }),
+  addManualModel: (vendorId: string, modelId: string) => callCommand<void>('add_manual_model', { vendorId, modelId }),
+  removeModel: (vendorId: string, modelId: string) => callCommand<void>('remove_model', { vendorId, modelId }),
+
+  // 路由
+  routeOverview: () => callCommand<RouteOverview>('route_overview'),
+  saveRouteRule: (rule: RouteRule) => callCommand<void>('save_route_rule', { rule }),
+  deleteRouteRule: (name: string) => callCommand<void>('delete_route_rule', { name }),
+
+  // 日志与用量
+  recentLogs: (limit = 200) => callCommand<RequestLog[]>('recent_logs', { limit }),
+  clearLogs: () => callCommand<void>('clear_logs'),
+  todayUsage: () => callCommand<UsageSummary>('today_usage'),
+  usageStats: (range: StatsRange) => callCommand<StatsSummary>('usage_stats', { range }),
+
+  // 其它
+  updateModelCatalog: () => callCommand<CatalogUpdate>('update_model_catalog'),
+  sendOutletTest: (model: string, prompt: string) => callCommand<OutletTestResult>('send_outlet_test', { model, prompt }),
+  dataDir: () => callCommand<string>('data_dir'),
+  openDataDir: () => callCommand<void>('open_data_dir'),
+  copyText: (text: string) => callCommand<void>('copy_text', { text }),
+};
+
+export type Api = typeof api;
+export type { ModelView };

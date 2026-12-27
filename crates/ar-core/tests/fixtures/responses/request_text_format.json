@@ -1,0 +1,42 @@
+{
+  "model": "gpt-5",
+  "instructions": "Extract structured data.",
+  "input": [
+    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "My name is Li Lei and I am 30." }] },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        { "type": "input_text", "text": "And this?" },
+        { "type": "input_image", "image_url": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=", "detail": "low" }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [{ "type": "input_image", "image_url": "https://example.com/photo.png" }]
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "content": [{ "type": "output_text", "text": "Got it.", "annotations": [] }]
+    }
+  ],
+  "max_output_tokens": 1200,
+  "temperature": 1,
+  "text": {
+    "format": {
+      "type": "json_schema",
+      "name": "person",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": { "name": { "type": "string" }, "age": { "type": "integer" } },
+        "required": ["name", "age"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "reasoning": { "effort": "high", "summary": "concise" },
+  "stream": false
+}

@@ -1,0 +1,12 @@
+{
+  "model": "claude-sonnet-4-5-20250929",
+  "max_tokens": 1024,
+  "system": "You are a terse assistant.",
+  "messages": [
+    { "role": "user", "content": "What is the capital of France?" }
+  ],
+  "temperature": 0.2,
+  "stop_sequences": ["\n\n"],
+  "top_k": 5,
+  "stream": false
+}

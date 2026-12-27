@@ -1,0 +1,40 @@
+{
+  "id": "resp_67cc",
+  "object": "response",
+  "created_at": 1718000100,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "instructions": null,
+  "max_output_tokens": null,
+  "model": "gpt-5",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_6ubk",
+      "summary": [{ "type": "summary_text", "text": "Simple factual question." }],
+      "encrypted_content": "gAAAAABofv3QldLCl7euV4DFftCKBgfXaKvMQ3VJch10QZm6V0pW2H9TddvZKlZFTEGm4Qa5kpPK"
+    },
+    {
+      "type": "message",
+      "id": "msg_67cc",
+      "status": "completed",
+      "role": "assistant",
+      "content": [{ "type": "output_text", "text": "The capital of France is Paris.", "annotations": [] }]
+    }
+  ],
+  "parallel_tool_calls": true,
+  "usage": {
+    "input_tokens": 34,
+    "input_tokens_details": { "cached_tokens": 20 },
+    "output_tokens": 15,
+    "output_tokens_details": { "reasoning_tokens": 6 },
+    "total_tokens": 49
+  },
+  "metadata": {},
+  "temperature": 1,
+  "top_p": 1,
+  "tools": [],
+  "tool_choice": "auto",
+  "truncation": "disabled"
+}

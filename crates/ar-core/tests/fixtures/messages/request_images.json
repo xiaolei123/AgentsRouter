@@ -1,0 +1,43 @@
+{
+  "model": "claude-sonnet-4-5-20250929",
+  "max_tokens": 1024,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "text", "text": "这两张图里是什么？" },
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+          }
+        },
+        { "type": "image", "source": { "type": "url", "url": "https://example.com/cat.jpg" } },
+        {
+          "type": "document",
+          "source": {
+            "type": "base64",
+            "media_type": "application/pdf",
+            "data": "JVBERi0xLjcKJeLjz9MKMSAwIG9iaiA8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFIvTGVuZ3RoIDMzPj5zdHJlYW0K"
+          },
+          "title": "spec.pdf",
+          "cache_control": { "type": "ephemeral" }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        { "type": "redacted_thinking", "data": "EqZmVyc2lnbmF0dXJlLXZlbmRvci1hLTEyMzQ1Njc4OTBhYmNkZWY" }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        { "type": "tool_result", "tool_use_id": "toolu_01OlderCall", "content": [ { "type": "text", "text": "partial" }, { "type": "image", "source": { "type": "url", "url": "https://example.com/out.png" } } ] }
+      ]
+    }
+  ]
+}

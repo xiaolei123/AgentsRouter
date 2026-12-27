@@ -1,0 +1,84 @@
+{
+  "model": "claude-sonnet-4-5-20250929",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "text", "text": "Fix the failing test in src/lib.rs" }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        { "type": "thinking", "thinking": "The user reports a failing test. I should read the file first.", "signature": "eqZmVyc2lnbmF0dXJlLXZlbmRvci1hLTEyMzQ1Njc4OTBhYmNkZWY" },
+        { "type": "text", "text": "I'll read the file first." },
+        { "type": "tool_use", "id": "toolu_01A9XkCDmFq2", "name": "Read", "input": { "file_path": "/repo/src/lib.rs" } }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        { "type": "tool_result", "tool_use_id": "toolu_01A9XkCDmFq2", "content": "     1\tpub fn add(a: i32, b: i32) -> i32 {\n     2\t    a - b\n     3\t}", "is_error": false }
+      ]
+    }
+  ],
+  "system": [
+    { "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude.", "cache_control": { "type": "ephemeral" } },
+    { "type": "text", "text": "You are an interactive CLI tool that helps users with software engineering tasks." },
+    { "type": "text", "text": "# Tone and style\nYou should be concise, direct, and to the point.", "cache_control": { "type": "ephemeral" } }
+  ],
+  "tools": [
+    {
+      "name": "Task",
+      "description": "Launch a new agent to handle complex, multi-step tasks autonomously.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "description": { "type": "string" },
+          "prompt": { "type": "string" },
+          "subagent_type": { "type": "string" }
+        },
+        "required": ["description", "prompt"],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "cache_control": { "type": "ephemeral" }
+    },
+    {
+      "name": "Read",
+      "description": "Reads a file from the local filesystem.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_path": { "type": "string" },
+          "limit": { "type": "number" }
+        },
+        "required": ["file_path"],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "Bash",
+      "description": "Executes a given bash command in a persistent shell session.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": { "type": "string" },
+          "timeout": { "type": "number" },
+          "description": { "type": "string" }
+        },
+        "required": ["command"],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "cache_control": { "type": "ephemeral" }
+    }
+  ],
+  "tool_choice": { "type": "auto" },
+  "metadata": { "user_id": "user_a1b2c3d4e5f6_account__session_9f8e7d6c-5b4a-4321-8765-0fedcba98765" },
+  "max_tokens": 32000,
+  "thinking": { "type": "enabled", "budget_tokens": 31999 },
+  "temperature": 1,
+  "stream": true
+}

@@ -1,0 +1,391 @@
+@import "tailwindcss";
+
+/* 主题跟随系统，不提供手动切换。 */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* ---------- 语义 token（浅色默认） ---------- */
+:root {
+  color-scheme: light;
+
+  --ar-window: #f2f2f7;
+  --ar-window-gradient: linear-gradient(180deg, #e9ebef 0%, #f2f2f7 100%);
+  --ar-panel: #ffffff;
+  --ar-fill: rgba(120, 120, 128, 0.1);
+  --ar-fill-strong: rgba(120, 120, 128, 0.16);
+  --ar-label: #1d1d1f;
+  --ar-label-2: #636366;
+  --ar-label-3: #75757a;
+  --ar-separator: rgba(60, 60, 67, 0.16);
+  --ar-separator-strong: rgba(60, 60, 67, 0.28);
+  --ar-accent: #007aff;
+  --ar-accent-solid: #0066d6;
+  --ar-accent-solid-hover: #005bbe;
+  --ar-accent-soft: rgba(0, 122, 255, 0.12);
+  --ar-link: #0066cc;
+  --ar-success: #1f7a34;
+  --ar-success-fill: #34c759;
+  --ar-success-soft: rgba(52, 199, 89, 0.12);
+  --ar-warning: #b25000;
+  --ar-warning-fill: #ff9500;
+  --ar-warning-soft: rgba(255, 149, 0, 0.12);
+  --ar-danger: #d70015;
+  --ar-danger-fill: #ff3b30;
+  --ar-danger-soft: rgba(255, 59, 48, 0.1);
+  --ar-brand: #0d9488;
+
+  --ar-sidebar: rgba(246, 246, 248, 0.72);
+  --ar-toolbar: rgba(242, 242, 247, 0.72);
+  --ar-float-bg: rgba(255, 255, 255, 0.88);
+  --ar-glass-edge: rgba(255, 255, 255, 0.55);
+  --ar-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+  --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.05);
+  --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --ar-scrollbar: rgba(120, 120, 128, 0.34);
+  --ar-scrollbar-hover: rgba(120, 120, 128, 0.52);
+
+  --ar-chart-1: #007aff;
+  --ar-chart-2: #34c759;
+  --ar-chart-3: #ff9500;
+  --ar-chart-4: #ff3b30;
+  --ar-chart-5: #af52de;
+  --ar-chart-6: #30b0c7;
+  --ar-chart-7: #5856d6;
+  --ar-chart-8: #ffcc00;
+  --ar-chart-9: #ff2d55;
+  --ar-chart-muted: #8e8e93;
+}
+
+/* ---------- 深色 ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --ar-window: #1c1c1e;
+    --ar-window-gradient: linear-gradient(180deg, #18181b 0%, #1c1c1e 100%);
+    --ar-panel: #2c2c2e;
+    --ar-fill: rgba(255, 255, 255, 0.08);
+    --ar-fill-strong: rgba(255, 255, 255, 0.14);
+    --ar-label: #f5f5f7;
+    --ar-label-2: #a1a1a6;
+    --ar-label-3: #98989d;
+    --ar-separator: rgba(255, 255, 255, 0.14);
+    --ar-separator-strong: rgba(255, 255, 255, 0.26);
+    --ar-accent: #0a84ff;
+    --ar-accent-solid: #0a6ed6;
+    --ar-accent-solid-hover: #0a72d9;
+    --ar-accent-soft: rgba(10, 132, 255, 0.18);
+    --ar-link: #5cadff;
+    --ar-success: #30d158;
+    --ar-success-fill: #30d158;
+    --ar-success-soft: rgba(48, 209, 88, 0.14);
+    --ar-warning: #ff9f0a;
+    --ar-warning-fill: #ff9f0a;
+    --ar-warning-soft: rgba(255, 159, 10, 0.14);
+    --ar-danger: #ff7a72;
+    --ar-danger-fill: #ff453a;
+    --ar-danger-soft: rgba(255, 69, 58, 0.16);
+    --ar-brand: #2dd4bf;
+
+    --ar-sidebar: rgba(30, 30, 32, 0.72);
+    --ar-toolbar: rgba(28, 28, 30, 0.72);
+    --ar-float-bg: rgba(44, 44, 46, 0.88);
+    --ar-glass-edge: rgba(255, 255, 255, 0.08);
+    --ar-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
+    --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --ar-scrollbar: rgba(255, 255, 255, 0.26);
+    --ar-scrollbar-hover: rgba(255, 255, 255, 0.42);
+
+    --ar-chart-1: #0a84ff;
+    --ar-chart-2: #30d158;
+    --ar-chart-3: #ff9f0a;
+    --ar-chart-4: #ff453a;
+    --ar-chart-5: #bf5af2;
+    --ar-chart-6: #40c8e0;
+    --ar-chart-7: #5e5ce6;
+    --ar-chart-8: #ffd60a;
+    --ar-chart-9: #ff375f;
+    --ar-chart-muted: #98989d;
+  }
+}
+
+/* ---------- 映射到 Tailwind 语义工具类 ---------- */
+@theme inline {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", "Consolas", "JetBrains Mono", monospace;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.0625rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.2;
+
+  --color-window: var(--ar-window);
+  --color-panel: var(--ar-panel);
+  --color-fill: var(--ar-fill);
+  --color-fill-strong: var(--ar-fill-strong);
+  --color-label: var(--ar-label);
+  --color-label-2: var(--ar-label-2);
+  --color-label-3: var(--ar-label-3);
+  --color-separator: var(--ar-separator);
+  --color-separator-strong: var(--ar-separator-strong);
+  --color-accent: var(--ar-accent);
+  --color-accent-solid: var(--ar-accent-solid);
+  --color-accent-solid-hover: var(--ar-accent-solid-hover);
+  --color-accent-soft: var(--ar-accent-soft);
+  --color-link: var(--ar-link);
+  --color-success: var(--ar-success);
+  --color-success-fill: var(--ar-success-fill);
+  --color-success-soft: var(--ar-success-soft);
+  --color-warning: var(--ar-warning);
+  --color-warning-fill: var(--ar-warning-fill);
+  --color-warning-soft: var(--ar-warning-soft);
+  --color-danger: var(--ar-danger);
+  --color-danger-fill: var(--ar-danger-fill);
+  --color-danger-soft: var(--ar-danger-soft);
+  --color-brand: var(--ar-brand);
+
+  --radius-control: 7px;
+  --radius-panel: 12px;
+  --radius-sheet: 14px;
+
+  --shadow-float: var(--ar-shadow-float);
+  --shadow-control: var(--ar-shadow-control);
+
+  --ease-fluid: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- 全局基础 ---------- */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  background: var(--ar-window);
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ar-label);
+  background: var(--ar-window);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+.lucide {
+  stroke-width: 1.75;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ar-accent) 22%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ar-scrollbar) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ar-scrollbar);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ar-scrollbar-hover);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- 材质 ---------- */
+.app-window-bg {
+  background: var(--ar-window-gradient);
+}
+
+.material-sidebar {
+  background: var(--ar-sidebar);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+}
+
+.material-toolbar {
+  background: var(--ar-toolbar);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+}
+
+.material-float {
+  background: var(--ar-float-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+
+.native-select-arrow {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23636366' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .native-select-arrow {
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1A6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  }
+}
+
+/* ---------- 动效 ---------- */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 弹窗依靠 translate 属性居中，这里只叠加轻微上浮与缩放。 */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@layer utilities {
+  .animate-page-in {
+    animation: page-in 160ms var(--ease-fluid);
+  }
+
+  .animate-overlay-in {
+    animation: overlay-in 150ms ease-out;
+  }
+
+  .animate-sheet-in {
+    animation: sheet-in 180ms var(--ease-fluid);
+  }
+
+  .animate-pulse-soft {
+    animation: pulse-soft 1.6s ease-in-out infinite;
+  }
+}
+
+/* ---------- 偏好降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-pulse-soft {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material-sidebar,
+  .material-toolbar,
+  .material-float {
+    background: var(--ar-panel) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ar-separator: rgba(60, 60, 67, 0.42);
+    --ar-separator-strong: rgba(60, 60, 67, 0.62);
+    --ar-label-2: #48484a;
+    --ar-label-3: #5c5c60;
+    --ar-sidebar: #f2f2f7;
+    --ar-toolbar: #f2f2f7;
+    --ar-shadow-control: none;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ar-accent) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 4px var(--ar-panel) !important;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --ar-separator: rgba(255, 255, 255, 0.4);
+    --ar-separator-strong: rgba(255, 255, 255, 0.58);
+    --ar-label-2: #c7c7cc;
+    --ar-label-3: #b0b0b6;
+    --ar-sidebar: #1c1c1e;
+    --ar-toolbar: #1c1c1e;
+  }
+}

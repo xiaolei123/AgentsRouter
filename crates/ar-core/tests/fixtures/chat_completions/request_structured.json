@@ -1,0 +1,32 @@
+{
+  "model": "gpt-4o-2024-08-06",
+  "messages": [
+    { "role": "user", "content": "Extract the name and age." }
+  ],
+  "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+      "name": "person",
+      "description": "A person extracted from text",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "age": { "type": "integer" }
+        },
+        "required": ["name", "age"],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  },
+  "stop": ["\n\n", "###"],
+  "top_p": 0.9,
+  "presence_penalty": 0.1,
+  "frequency_penalty": 0.2,
+  "seed": 42,
+  "n": 2,
+  "parallel_tool_calls": false,
+  "reasoning_effort": "medium",
+  "stream": false
+}

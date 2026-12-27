@@ -1,0 +1,231 @@
+# AgentsRouter 厂商预置。
+#
+# 每个预置的地址都对照过官方文档（核对日期见各条的 verified 字段，结论记在
+# docs/presets.md）。base_url 按用户会填写的写法保存：以 `#` 结尾表示原样使用
+# （不追加 /v1），其余地址在加载时经规范化变成 "…/v1"。
+#
+# protocol 取值：chat_completions、responses、messages。
+
+[[presets]]
+id = "zhipu"
+name = "智谱"
+models_dev_provider = "zhipuai"
+doc_url = "https://docs.bigmodel.cn/cn/guide/develop/claude/introduction"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://open.bigmodel.cn/api/paas/v4#"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://open.bigmodel.cn/api/anthropic"
+[presets.quirks]
+reasoning_style = "chat_thinking_object"
+bearer_auth = true
+
+[[presets]]
+id = "zai"
+name = "Z.ai"
+models_dev_provider = "zai"
+doc_url = "https://docs.z.ai/devpack/tool/others"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.z.ai/api/paas/v4#"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://api.z.ai/api/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.z.ai/api/anthropic"
+[presets.quirks]
+reasoning_style = "chat_thinking_object"
+bearer_auth = true
+
+[[presets]]
+id = "deepseek"
+name = "DeepSeek"
+models_dev_provider = "deepseek"
+doc_url = "https://api-docs.deepseek.com/zh-cn/guides/anthropic_api/"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.deepseek.com"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.deepseek.com/anthropic"
+[presets.quirks]
+reasoning_style = "chat_thinking_object"
+echo_reasoning_content = true
+
+[[presets]]
+id = "moonshot"
+name = "Moonshot"
+models_dev_provider = "moonshotai"
+doc_url = "https://platform.kimi.com/docs/api/overview"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.moonshot.cn/v1"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://api.moonshot.cn/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.moonshot.cn/anthropic"
+[presets.quirks]
+bearer_auth = true
+
+[[presets]]
+id = "bailian"
+name = "阿里云百炼"
+models_dev_provider = "alibaba-cn"
+doc_url = "https://help.aliyun.com/zh/model-studio/base-url"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://dashscope.aliyuncs.com/apps/anthropic"
+[presets.quirks]
+reasoning_style = "chat_enable_thinking"
+
+[[presets]]
+id = "volcengine"
+name = "火山方舟"
+models_dev_provider = "volcengine"
+doc_url = "https://docs.volcengine.com/docs/ark/ai-tools-claude-code?lang=zh"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://ark.cn-beijing.volces.com/api/v3#"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://ark.cn-beijing.volces.com/api/v3#"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://ark.cn-beijing.volces.com/api/compatible"
+[presets.quirks]
+bearer_auth = true
+
+[[presets]]
+id = "minimax"
+name = "MiniMax"
+models_dev_provider = "minimax-cn"
+doc_url = "https://platform.minimaxi.com/docs/token-plan/claude-code"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.minimax.cn/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.minimax.cn/anthropic"
+[presets.quirks]
+bearer_auth = true
+
+[[presets]]
+id = "stepfun"
+name = "阶跃星辰"
+models_dev_provider = "stepfun"
+doc_url = "https://platform.stepfun.com/docs/zh/guides/developer/integrations/claude-code"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.stepfun.com/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.stepfun.com/step_plan"
+[presets.quirks]
+bearer_auth = true
+
+[[presets]]
+id = "qianfan"
+name = "百度千帆"
+doc_url = "https://cloud.baidu.com/doc/qianfan-api/s/Amwbl43sp"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://qianfan.baidubce.com/v2#"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://qianfan.baidubce.com/v2#"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://qianfan.baidubce.com/anthropic"
+
+[[presets]]
+id = "siliconflow"
+name = "硅基流动"
+models_dev_provider = "siliconflow-cn"
+doc_url = "https://docs.siliconflow.cn/cn/usercases/use-siliconcloud-in-ClaudeCode"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.siliconflow.cn/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.siliconflow.cn"
+[presets.quirks]
+bearer_auth = true
+
+[[presets]]
+id = "openai"
+name = "OpenAI"
+models_dev_provider = "openai"
+doc_url = "https://platform.openai.com/docs/api-reference"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.openai.com/v1"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://api.openai.com/v1"
+
+[[presets]]
+id = "anthropic"
+name = "Anthropic"
+models_dev_provider = "anthropic"
+doc_url = "https://docs.anthropic.com/en/api/messages"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://api.anthropic.com"
+
+[[presets]]
+id = "gemini"
+name = "Google Gemini"
+models_dev_provider = "google"
+doc_url = "https://ai.google.dev/gemini-api/docs/openai"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai#"
+
+[[presets]]
+id = "xai"
+name = "xAI"
+models_dev_provider = "xai"
+doc_url = "https://docs.x.ai/"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://api.x.ai/v1"
+[[presets.endpoints]]
+protocol = "responses"
+base_url = "https://api.x.ai/v1"
+
+[[presets]]
+id = "openrouter"
+name = "OpenRouter"
+models_dev_provider = "openrouter"
+doc_url = "https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration"
+verified = "2026-12-26"
+[[presets.endpoints]]
+protocol = "chat_completions"
+base_url = "https://openrouter.ai/api/v1"
+[[presets.endpoints]]
+protocol = "messages"
+base_url = "https://openrouter.ai/api"
+[presets.quirks]
+reasoning_style = "chat_reasoning_object"
+bearer_auth = true

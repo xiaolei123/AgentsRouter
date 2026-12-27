@@ -1,0 +1,141 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`接入指引文案 > 四份指引的文案快照（修改文案时同步更新快照与真机验证记录） 1`] = `
+[
+  {
+    "address": "http://127.0.0.1:7788/v1",
+    "id": "codex",
+    "keyHint": "填出口访问密钥（见上方，可一键复制）（sk-ar-0123456789abcdef0123456789abcdef）",
+    "modelHint": "coding、m",
+    "note": "不要把其他厂商的密钥填进 Codex；切换厂商由出口在后台自动完成。",
+    "protocol": "Responses",
+    "steps": [
+      {
+        "detail": "Codex 使用 Responses 协议；接口地址填 http://127.0.0.1:7788/v1，密钥填出口访问密钥。",
+        "title": "确认协议与地址",
+      },
+      {
+        "code": "model = "coding"
+model_provider = "agentsrouter"
+
+[model_providers.agentsrouter]
+name = "AgentsRouter"
+base_url = "http://127.0.0.1:7788/v1"
+env_key = "AGENTS_ROUTER_API_KEY"
+wire_api = "responses"",
+        "detail": "打开 ~/.codex/config.toml（Windows 为 %USERPROFILE%\\.codex\\config.toml），加入或修改以下内容：",
+        "title": "编辑 Codex 配置文件",
+      },
+      {
+        "code": "# PowerShell
+$env:AGENTS_ROUTER_API_KEY = "sk-ar-0123456789abcdef0123456789abcdef"
+# 永久生效（新开终端后）
+setx AGENTS_ROUTER_API_KEY "sk-ar-0123456789abcdef0123456789abcdef"",
+        "detail": "把出口访问密钥写入环境变量 AGENTS_ROUTER_API_KEY（当前值：sk-ar-0123456789abcdef0123456789abcdef）：",
+        "title": "设置密钥环境变量",
+      },
+      {
+        "detail": "重新打开 Codex，模型选择列表中的公开模型名（coding、m）都可以直接使用。",
+        "title": "重启 Codex 并选择模型",
+      },
+    ],
+    "title": "Codex",
+  },
+  {
+    "address": "http://127.0.0.1:7788",
+    "id": "claude-code",
+    "keyHint": "填出口访问密钥（见上方，可一键复制）（sk-ar-0123456789abcdef0123456789abcdef）",
+    "modelHint": "coding、m",
+    "note": "如果终端里同时设置了 ANTHROPIC_API_KEY，请先取消它，避免和 ANTHROPIC_AUTH_TOKEN 冲突。",
+    "protocol": "Messages",
+    "steps": [
+      {
+        "detail": "Claude Code 使用 Anthropic Messages 协议；通过环境变量把接口地址设为 http://127.0.0.1:7788（不要带 /v1），鉴权密钥填出口访问密钥。",
+        "title": "确认协议与地址",
+      },
+      {
+        "code": "# PowerShell
+$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:7788"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-ar-0123456789abcdef0123456789abcdef"
+
+# macOS / Linux
+export ANTHROPIC_BASE_URL="http://127.0.0.1:7788"
+export ANTHROPIC_AUTH_TOKEN="sk-ar-0123456789abcdef0123456789abcdef"",
+        "detail": "在启动 Claude Code 的终端里设置以下环境变量：",
+        "title": "设置环境变量",
+      },
+      {
+        "code": "$env:ANTHROPIC_MODEL = "coding"",
+        "detail": "把模型设为列表中的公开模型名（coding、m），也可以启动后在 Claude Code 里用 /model 选择：",
+        "title": "指定模型（可选）",
+      },
+      {
+        "detail": "运行 claude，发送一条消息确认可以收到回复；用 /status 可以核对当前的接口地址。",
+        "title": "启动并验证",
+      },
+    ],
+    "title": "Claude Code",
+  },
+  {
+    "address": "http://127.0.0.1:7788",
+    "id": "zcode",
+    "keyHint": "填出口访问密钥（见上方，可一键复制）（sk-ar-0123456789abcdef0123456789abcdef）",
+    "modelHint": "coding、m",
+    "note": "如果只用 OpenAI 兼容方式接入，也可以在 ZCode 里选 Chat Completions 类型，接口地址填 http://127.0.0.1:7788/v1、协议选 Responses 时填同一基地址。",
+    "protocol": "Anthropic Messages",
+    "steps": [
+      {
+        "detail": "在 ZCode 中打开供应商/模型设置，新增一个自定义供应商，类型选择 Anthropic Messages。",
+        "title": "新增自定义供应商",
+      },
+      {
+        "code": "名称：AgentsRouter
+协议：Anthropic Messages
+接口地址：http://127.0.0.1:7788
+API Key：sk-ar-0123456789abcdef0123456789abcdef",
+        "detail": "名称填 AgentsRouter；接口地址（Base URL）填 http://127.0.0.1:7788；API Key 填出口访问密钥。",
+        "title": "填写地址与密钥",
+      },
+      {
+        "detail": "把公开模型名加入该供应商的模型列表（coding、m）。",
+        "title": "添加模型",
+      },
+      {
+        "detail": "保存供应商并切换为当前使用，新建对话发送一条消息确认收到回复。",
+        "title": "保存并验证",
+      },
+    ],
+    "title": "ZCode",
+  },
+  {
+    "address": "http://127.0.0.1:7788/v1",
+    "id": "openai-compatible",
+    "keyHint": "填出口访问密钥（见上方，可一键复制）（sk-ar-0123456789abcdef0123456789abcdef）",
+    "modelHint": "coding、m",
+    "note": "任何遵循 OpenAI Chat Completions 协议的客户端都可以这样接入，无需针对不同厂商分别配置。",
+    "protocol": "Chat Completions",
+    "steps": [
+      {
+        "detail": "通用 OpenAI 兼容客户端使用 Chat Completions 协议；接口地址填 http://127.0.0.1:7788/v1，密钥填出口访问密钥。",
+        "title": "确认协议与地址",
+      },
+      {
+        "code": "提供商类型：OpenAI 兼容 / Chat Completions
+API Base（Base URL）：http://127.0.0.1:7788/v1
+API Key：sk-ar-0123456789abcdef0123456789abcdef",
+        "detail": "在客户端的模型供应商设置中新增 OpenAI 兼容供应商：",
+        "title": "填写供应商配置",
+      },
+      {
+        "detail": "模型名填公开模型名（coding、m），不要填上游厂商的原始模型名。",
+        "title": "填写模型名",
+      },
+      {
+        "detail": "保存后发送一条消息确认收到回复。若客户端支持 Responses 协议，也可以把 Base URL 填同一地址使用 /responses。",
+        "title": "发送测试消息",
+      },
+    ],
+    "title": "通用 OpenAI 兼容客户端",
+  },
+]
+`;

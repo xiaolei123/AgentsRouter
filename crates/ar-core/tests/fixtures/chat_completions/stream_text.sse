@@ -1,0 +1,12 @@
+data: {"id":"chatcmpl-Bx7u9kT4pQ1m2n","object":"chat.completion.chunk","created":1718000000,"model":"gpt-4o-2024-08-06","system_fingerprint":"fp_00","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-Bx7u9kT4pQ1m2n","object":"chat.completion.chunk","created":1718000000,"model":"gpt-4o-2024-08-06","system_fingerprint":"fp_00","choices":[{"index":0,"delta":{"content":"The capital"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-Bx7u9kT4pQ1m2n","object":"chat.completion.chunk","created":1718000000,"model":"gpt-4o-2024-08-06","system_fingerprint":"fp_00","choices":[{"index":0,"delta":{"content":" of France is Paris."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-Bx7u9kT4pQ1m2n","object":"chat.completion.chunk","created":1718000000,"model":"gpt-4o-2024-08-06","system_fingerprint":"fp_00","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-Bx7u9kT4pQ1m2n","object":"chat.completion.chunk","created":1718000000,"model":"gpt-4o-2024-08-06","system_fingerprint":"fp_00","choices":[],"usage":{"prompt_tokens":21,"completion_tokens":9,"total_tokens":30,"prompt_tokens_details":{"cached_tokens":12},"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

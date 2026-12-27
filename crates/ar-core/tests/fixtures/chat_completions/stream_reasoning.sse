@@ -1,0 +1,12 @@
+data: {"id":"chatcmpl-r1","object":"chat.completion.chunk","created":1718000002,"model":"deepseek-reasoner","choices":[{"index":0,"delta":{"role":"assistant","content":"","reasoning_content":""},"finish_reason":null}]}
+
+: this is a comment keep-alive
+
+data: {"id":"chatcmpl-r1","object":"chat.completion.chunk","created":1718000002,"model":"deepseek-reasoner","choices":[{"index":0,"delta":{"reasoning_content":"9.11 vs 9.9: compare as decimals."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-r1","object":"chat.completion.chunk","created":1718000002,"model":"deepseek-reasoner","choices":[{"index":0,"delta":{"content":"9.9 is larger."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-r1","object":"chat.completion.chunk","created":1718000002,"model":"deepseek-reasoner","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":40,"total_tokens":52,"completion_tokens_details":{"reasoning_tokens":31}}}
+
+data: [DONE]
+

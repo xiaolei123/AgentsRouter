@@ -1,0 +1,7 @@
+{
+  "model": "gpt-5",
+  "instructions": "You are a terse assistant.",
+  "input": "What is the capital of France?",
+  "max_output_tokens": 256,
+  "stream": false
+}

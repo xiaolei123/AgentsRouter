@@ -1,0 +1,3 @@
+# clippy 配置。测试代码里 unwrap / expect 是正常写法，不算问题。
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

@@ -1,0 +1,394 @@
+// 与 Rust 服务层对应的数据类型（字段名与 Rust serde 输出保持一致，使用 snake_case）。
+
+export type Protocol = 'chat_completions' | 'responses' | 'messages';
+
+export const PROTOCOLS: Protocol[] = ['chat_completions', 'responses', 'messages'];
+
+export interface Endpoint {
+  protocol: Protocol;
+  base_url: string;
+}
+
+export type ProxyConfig =
+  | { mode: 'system' }
+  | { mode: 'direct' }
+  | { mode: 'custom'; url: string };
+
+export interface Timeouts {
+  first_byte_ms: number;
+  idle_ms: number;
+  total_ms: number | null;
+}
+
+export interface Quirks {
+  reasoning_style: string | null;
+  developer_role: boolean;
+  stream_options: boolean;
+  echo_reasoning_content: boolean;
+  bearer_auth: boolean;
+  models_path: string | null;
+  extra_headers: Record<string, string>;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  preset_id: string | null;
+  enabled: boolean;
+  priority: number;
+  api_key: string;
+  endpoints: Endpoint[];
+  proxy: ProxyConfig;
+  timeouts: Timeouts;
+  quirks: Quirks;
+  models_dev_provider: string | null;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  models_dev_provider: string | null;
+  doc_url: string | null;
+  verified: string | null;
+  endpoints: Endpoint[];
+  quirks: Quirks;
+}
+
+export interface ModelView {
+  vendor_id: string;
+  vendor_name: string;
+  model_id: string;
+  is_chat: boolean;
+  hidden: boolean;
+  manual: boolean;
+  context_window: number | null;
+  max_output_tokens: number | null;
+  tool_call: boolean | null;
+  vision: boolean | null;
+  reasoning: boolean | null;
+}
+
+export interface ModelOverride {
+  hidden: boolean | null;
+  context_window: number | null;
+  max_output_tokens: number | null;
+  tool_call: boolean | null;
+  vision: boolean | null;
+  reasoning: boolean | null;
+}
+
+export interface AliasTarget {
+  vendor_id: string;
+  model: string;
+}
+
+export interface RouteRule {
+  name: string;
+  targets: AliasTarget[];
+  excluded_vendors: string[];
+}
+
+export interface VendorBrief {
+  id: string;
+  name: string;
+  priority: number;
+  enabled: boolean;
+}
+
+export interface RouteTargetView {
+  vendor_id: string;
+  vendor_name: string;
+  upstream_model: string;
+  protocol: Protocol;
+  healthy: boolean;
+}
+
+export interface PublicRoute {
+  name: string;
+  is_alias: boolean;
+  excluded_vendors: string[];
+  targets: RouteTargetView[];
+}
+
+export interface RouteOverview {
+  vendors: VendorBrief[];
+  routes: PublicRoute[];
+  rules: RouteRule[];
+}
+
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+}
+
+export type FailureClass =
+  | 'credential'
+  | 'quota'
+  | 'model_unavailable'
+  | 'rate_limit'
+  | 'transient'
+  | 'region_blocked'
+  | 'request_fault'
+  | 'unknown';
+
+export interface AttemptLog {
+  vendor_id: string;
+  upstream_model: string;
+  protocol: Protocol;
+  class: FailureClass | null;
+  status: number | null;
+  duration_ms: number;
+  first_byte_ms: number | null;
+  replayed: boolean;
+  message: string | null;
+}
+
+export interface RequestLog {
+  id: number | null;
+  ts: number;
+  protocol: Protocol;
+  public_model: string;
+  stream: boolean;
+  ok: boolean;
+  status: number;
+  cancelled: boolean;
+  vendor_id: string | null;
+  upstream_model: string | null;
+  first_byte_ms: number | null;
+  total_ms: number;
+  usage: Usage | null;
+  losses: string[];
+  attempts: AttemptLog[];
+  error: string | null;
+}
+
+export interface UsageAggregate {
+  key: string;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+}
+
+export interface UsageSummary {
+  by_vendor: UsageAggregate[];
+  by_model: UsageAggregate[];
+}
+
+export interface Settings {
+  listen_host: string;
+  listen_port: number;
+  access_key: string;
+  require_access_key: boolean;
+  max_attempts: number;
+  session_affinity: boolean;
+}
+
+export interface ServerStatus {
+  running: boolean;
+  host: string;
+  port: number;
+  base_url: string | null;
+  error: string | null;
+}
+
+export interface ConnectInfo {
+  base_url: string;
+  access_key: string;
+  require_access_key: boolean;
+  models: string[];
+}
+
+export interface HealthIssue {
+  vendor_id: string;
+  protocol: Protocol | null;
+  model: string | null;
+  state: 'normal' | 'cooling' | 'breaker_open' | 'half_open';
+  reason: FailureClass | null;
+  message: string | null;
+  until_ms: number | null;
+  consecutive_transient: number;
+}
+
+export type ProbeOutcome =
+  | { outcome: 'ok'; elapsed_ms: number; models: number | null }
+  | { outcome: 'invalid_key'; status: number; detail: string }
+  | { outcome: 'proxy_failed'; detail: string }
+  | { outcome: 'unreachable'; detail: string }
+  | { outcome: 'other'; status: number | null; detail: string };
+
+export interface DiscoveryProgress {
+  vendor_id: string;
+  phase: 'started' | 'updated' | 'failed' | 'skipped';
+  fetched: number | null;
+  skipped: number | null;
+  error: string | null;
+}
+
+export interface OutletTestResult {
+  ok: boolean;
+  status: number;
+  model: string;
+  reply: string | null;
+  error: string | null;
+  upstream: string | null;
+  elapsed_ms: number;
+  attempts: string[];
+}
+
+export type StatsRange = 'today' | '7d';
+
+export interface StatsPoint {
+  label: string;
+  bucket_start: number;
+  requests: number;
+  ok: number;
+  failed: number;
+  cancelled: number;
+  failovers: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+}
+
+export interface StatsBreakdown {
+  key: string;
+  requests: number;
+  ok: number;
+  failed: number;
+  failovers: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+}
+
+export interface FailureCount {
+  class: FailureClass;
+  count: number;
+}
+
+export interface ProtocolStats {
+  protocol: Protocol;
+  requests: number;
+  tokens: number;
+}
+
+export interface StatsSummary {
+  range: StatsRange;
+  since: number;
+  until: number;
+  requests: number;
+  ok: number;
+  failed: number;
+  cancelled: number;
+  failovers: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+  avg_first_byte_ms: number | null;
+  avg_total_ms: number | null;
+  timeline: StatsPoint[];
+  by_vendor: StatsBreakdown[];
+  by_model: StatsBreakdown[];
+  by_protocol: ProtocolStats[];
+  failures: FailureCount[];
+}
+
+export interface CatalogUpdate {
+  models: number;
+  fetched_at: string | null;
+}
+
+export type RefreshOutcome =
+  | { Updated: { fetched: number; skipped: number } }
+  | { Failed: { error: string } }
+  | 'SkippedBackoff'
+  | 'SkippedFresh';
+
+export interface ServiceErrorShape {
+  code: string;
+  message: string;
+  detail?: string | null;
+}
+
+/** 一个新厂商的空白草稿。 */
+export function emptyVendor(): Vendor {
+  return {
+    id: '',
+    name: '',
+    preset_id: null,
+    enabled: true,
+    priority: 0,
+    api_key: '',
+    endpoints: [],
+    proxy: { mode: 'system' },
+    timeouts: { first_byte_ms: 90_000, idle_ms: 300_000, total_ms: null },
+    quirks: {
+      reasoning_style: null,
+      developer_role: false,
+      stream_options: true,
+      echo_reasoning_content: false,
+      bearer_auth: false,
+      models_path: null,
+      extra_headers: {},
+    },
+    models_dev_provider: null,
+  };
+}
+
+export function emptyOverride(): ModelOverride {
+  return {
+    hidden: null,
+    context_window: null,
+    max_output_tokens: null,
+    tool_call: null,
+    vision: null,
+    reasoning: null,
+  };
+}
+
+export function protocolLabel(protocol: Protocol): string {
+  switch (protocol) {
+    case 'chat_completions':
+      return 'Chat Completions';
+    case 'responses':
+      return 'Responses';
+    case 'messages':
+      return 'Messages';
+  }
+}
+
+export const PROTOCOL_HEADER_HINT: Record<Protocol, string> = {
+  chat_completions: '/chat/completions',
+  responses: '/responses',
+  messages: '/messages',
+};
+
+export const FAILURE_CLASS_LABEL: Record<FailureClass, string> = {
+  credential: '密钥无效',
+  quota: '额度耗尽',
+  model_unavailable: '模型不可用',
+  rate_limit: '限流',
+  transient: '瞬时故障',
+  region_blocked: '地区受限',
+  request_fault: '请求问题',
+  unknown: '未识别',
+};
+
+export const HEALTH_STATE_LABEL: Record<HealthIssue['state'], string> = {
+  normal: '正常',
+  cooling: '冷却中',
+  breaker_open: '熔断中',
+  half_open: '半开（探测中）',
+};

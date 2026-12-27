@@ -1,0 +1,57 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_6d01","object":"response","created_at":1718000101,"status":"in_progress","error":null,"incomplete_details":null,"model":"gpt-5-codex","output":[],"usage":null,"metadata":{}}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_6d01","object":"response","status":"in_progress","model":"gpt-5-codex","output":[],"usage":null}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_71aa","summary":[],"encrypted_content":null}}
+
+event: response.reasoning_summary_part.added
+data: {"type":"response.reasoning_summary_part.added","item_id":"rs_71aa","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":""}}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_71aa","output_index":0,"summary_index":0,"delta":"The diff is wrong: "}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_71aa","output_index":0,"summary_index":0,"delta":"subtraction should be addition."}
+
+event: response.reasoning_summary_text.done
+data: {"type":"response.reasoning_summary_text.done","item_id":"rs_71aa","output_index":0,"summary_index":0,"text":"The diff is wrong: subtraction should be addition."}
+
+event: response.reasoning_summary_part.done
+data: {"type":"response.reasoning_summary_part.done","item_id":"rs_71aa","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":"The diff is wrong: subtraction should be addition."}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_71aa","summary":[{"type":"summary_text","text":"The diff is wrong: subtraction should be addition."}],"encrypted_content":"gAAAAABofv3QldLCl7euV4DFftCKBgfXaKvMQ3VJch10QZm6V0pW2H9TddvZKlZFTEGm4Qa5kpPK"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_71ab","call_id":"call_9kQ2","name":"shell","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_71ab","output_index":1,"delta":"{\"command\":[\"cargo\","}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_71ab","output_index":1,"delta":"\"test\"],\"workdir\":\"/repo\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","item_id":"fc_71ab","output_index":1,"arguments":"{\"command\":[\"cargo\",\"test\"],\"workdir\":\"/repo\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_71ab","call_id":"call_9kQ2","name":"shell","arguments":"{\"command\":[\"cargo\",\"test\"],\"workdir\":\"/repo\"}","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"type":"custom_tool_call","id":"ctc_71ac","call_id":"call_pA2y","name":"apply_patch","input":"","status":"in_progress"}}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","item_id":"ctc_71ac","output_index":2,"delta":"*** Begin Patch\n*** Update File: src/lib.rs\n"}
+
+event: response.custom_tool_call_input.done
+data: {"type":"response.custom_tool_call_input.done","item_id":"ctc_71ac","output_index":2,"input":"*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-    a - b\n+    a + b\n*** End Patch"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"type":"custom_tool_call","id":"ctc_71ac","call_id":"call_pA2y","name":"apply_patch","input":"*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-    a - b\n+    a + b\n*** End Patch","status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_6d01","object":"response","created_at":1718000101,"status":"completed","error":null,"incomplete_details":null,"model":"gpt-5-codex","output":[{"type":"reasoning","id":"rs_71aa","summary":[{"type":"summary_text","text":"The diff is wrong: subtraction should be addition."}],"encrypted_content":"gAAAAABofv3QldLCl7euV4DFftCKBgfXaKvMQ3VJch10QZm6V0pW2H9TddvZKlZFTEGm4Qa5kpPK"},{"type":"function_call","id":"fc_71ab","call_id":"call_9kQ2","name":"shell","arguments":"{\"command\":[\"cargo\",\"test\"],\"workdir\":\"/repo\"}","status":"completed"},{"type":"custom_tool_call","id":"ctc_71ac","call_id":"call_pA2y","name":"apply_patch","input":"*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-    a - b\n+    a + b\n*** End Patch","status":"completed"}],"usage":{"input_tokens":512,"input_tokens_details":{"cached_tokens":0},"output_tokens":88,"output_tokens_details":{"reasoning_tokens":40},"total_tokens":600}}}
+

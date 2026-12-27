@@ -1,0 +1,38 @@
+{
+  "id": "resp_6d01",
+  "object": "response",
+  "created_at": 1718000101,
+  "status": "completed",
+  "model": "gpt-5-codex",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_71aa",
+      "summary": [{ "type": "summary_text", "text": "The diff is wrong: subtraction should be addition." }],
+      "encrypted_content": "gAAAAABofv3QldLCl7euV4DFftCKBgfXaKvMQ3VJch10QZm6V0pW2H9TddvZKlZFTEGm4Qa5kpPK"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_71ab",
+      "call_id": "call_9kQ2",
+      "name": "shell",
+      "arguments": "{\"command\":[\"cargo\",\"test\"],\"workdir\":\"/repo\"}",
+      "status": "completed"
+    },
+    {
+      "type": "custom_tool_call",
+      "id": "ctc_71ac",
+      "call_id": "call_pA2y",
+      "name": "apply_patch",
+      "input": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-    a - b\n+    a + b\n*** End Patch",
+      "status": "completed"
+    }
+  ],
+  "usage": {
+    "input_tokens": 512,
+    "input_tokens_details": { "cached_tokens": 0 },
+    "output_tokens": 88,
+    "output_tokens_details": { "reasoning_tokens": 40 },
+    "total_tokens": 600
+  }
+}

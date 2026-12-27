@@ -1,0 +1,33 @@
+{
+  "id": "chatcmpl-Bx8a2kT4pQ9x1",
+  "object": "chat.completion",
+  "created": 1718000001,
+  "model": "glm-4.6",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "reasoning_content": "The user wants weather; I should call the tool.",
+        "tool_calls": [
+          {
+            "id": "call_xyz789",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Paris\",\"unit\":\"c\"}"
+            }
+          }
+        ]
+      },
+      "logprobs": null,
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 58,
+    "completion_tokens": 24,
+    "total_tokens": 82
+  }
+}

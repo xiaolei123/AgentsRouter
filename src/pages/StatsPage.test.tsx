@@ -1,0 +1,140 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+
+import { App } from '@/App';
+import { EVENT_NAMES } from '@/lib/events';
+import { StatsPage } from '@/pages/StatsPage';
+import {
+  defaultHandlers,
+  emptyStatsFixture,
+  logsFixture,
+  statsFixtureToday,
+} from '@/test/fixtures';
+import { renderWithProviders } from '@/test/render';
+import { shell } from '@/test/shellMock';
+
+describe('StatsPage 统计图表', () => {
+  beforeEach(() => {
+    shell.install(defaultHandlers());
+  });
+
+  it('展示指标卡、请求/Token 趋势、厂商/模型排行、失败类别与协议分布', async () => {
+    renderWithProviders(<StatsPage />);
+
+    const requests = await screen.findByTestId('metric-requests');
+    expect(requests).toHaveTextContent('5');
+    expect(requests).toHaveTextContent('4 成功 · 1 失败 · 0 取消');
+    expect(screen.getByTestId('metric-success-rate')).toHaveTextContent('80.0%');
+    expect(screen.getByTestId('metric-failovers')).toHaveTextContent('1');
+    const input = screen.getByTestId('metric-input-tokens');
+    expect(input).toHaveTextContent('1,200');
+    expect(input).toHaveTextContent('缓存读取 120');
+    const output = screen.getByTestId('metric-output-tokens');
+    expect(output).toHaveTextContent('340');
+    expect(output).toHaveTextContent('推理 40');
+    const latency = screen.getByTestId('metric-avg-latency');
+    expect(latency).toHaveTextContent('980 ms');
+    expect(latency).toHaveTextContent('首字 220 ms');
+
+    // 请求趋势：24 个小时桶，10 点与 11 点有数据。
+    const requestSvg = screen.getByTestId('chart-requests-svg');
+    expect(requestSvg).toHaveAttribute('role', 'img');
+    expect(requestSvg).toHaveTextContent('10:00');
+    expect(screen.getByTestId('chart-requests-bar-10').textContent).toContain('成功：3');
+    expect(screen.getByTestId('chart-requests-bar-11').textContent).toContain('成功：1');
+    expect(screen.getByTestId('chart-requests-bar-11').textContent).toContain('失败：1');
+
+    // Token 趋势。
+    const tokenSvg = screen.getByTestId('chart-tokens-svg');
+    expect(tokenSvg).toHaveAccessibleName(/Token 用量趋势/);
+    expect(screen.getByTestId('chart-tokens-bar-10').textContent).toContain('输入：800');
+    expect(screen.getByTestId('chart-tokens-bar-10').textContent).toContain('输出：200');
+
+    // 厂商排行：映射成显示名，按 Token 总量排序（厂商甲 1000 > 厂商乙 540）。
+    const vendors = screen.getByTestId('chart-vendors');
+    expect(within(vendors).getByText('厂商甲')).toBeInTheDocument();
+    expect(within(vendors).getByText('厂商乙')).toBeInTheDocument();
+    expect(within(vendors).getByText('1K tokens')).toBeInTheDocument();
+    expect(within(vendors).getByText('540 tokens')).toBeInTheDocument();
+    expect(within(vendors).getByText('3 次请求 · 0 次切换')).toBeInTheDocument();
+    expect(screen.getByTestId('chart-vendors-bar-v_a')).toHaveStyle({ width: '100%' });
+    expect(screen.getByTestId('chart-vendors-bar-v_b')).toHaveStyle({ width: '54%' });
+
+    // 模型排行。
+    const models = screen.getByTestId('chart-models');
+    expect(within(models).getByText('shared')).toBeInTheDocument();
+    expect(within(models).getByText('coding')).toBeInTheDocument();
+
+    // 失败类别分布。
+    const failures = screen.getByTestId('chart-failures');
+    expect(within(failures).getByText('瞬时故障')).toBeInTheDocument();
+    expect(within(failures).getByText('额度耗尽')).toBeInTheDocument();
+    expect(within(failures).getByText('2 次')).toBeInTheDocument();
+    expect(within(failures).getByText('1 次')).toBeInTheDocument();
+
+    // 协议分布环形图：只列有请求的协议。
+    const protocols = screen.getByTestId('chart-protocols');
+    expect(within(protocols).getByText('Chat Completions')).toBeInTheDocument();
+    expect(within(protocols).getByText('Messages')).toBeInTheDocument();
+    expect(within(protocols).queryByText('Responses')).not.toBeInTheDocument();
+    expect(within(protocols).getByText('3 · 60.0%')).toBeInTheDocument();
+    expect(within(protocols).getByText('2 · 40.0%')).toBeInTheDocument();
+    expect(screen.getByTestId('chart-protocols-arc-chat_completions')).toBeInTheDocument();
+  });
+
+  it('切换今日 / 近 7 天与刷新会重新取数', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<StatsPage />);
+    await screen.findByTestId('metric-requests');
+    expect(shell.callsOf('usage_stats')).toEqual([{ range: 'today' }]);
+
+    await user.click(screen.getByRole('button', { name: '近 7 天' }));
+    await waitFor(() => expect(shell.callsOf('usage_stats')).toContainEqual({ range: '7d' }));
+    await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('9'));
+    expect(screen.getByRole('button', { name: '近 7 天' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('chart-requests-svg')).toHaveTextContent('12-20');
+    expect(screen.getByTestId('chart-requests-svg')).toHaveTextContent('12-26');
+
+    await user.click(screen.getByRole('button', { name: '今日' }));
+    await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('5'));
+
+    const before = shell.callsOf('usage_stats').length;
+    await user.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(shell.callsOf('usage_stats').length).toBeGreaterThan(before));
+    expect(shell.callsOf('usage_stats').at(-1)).toEqual({ range: 'today' });
+  });
+
+  it('没有请求时显示空状态；加载失败显示错误原因', async () => {
+    shell.set('usage_stats', () => emptyStatsFixture);
+    const { unmount } = renderWithProviders(<StatsPage />);
+    const empty = await screen.findByTestId('stats-empty');
+    expect(empty).toHaveTextContent('所选时间范围内还没有请求记录。');
+    expect(screen.queryByTestId('metric-requests')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chart-requests-svg')).not.toBeInTheDocument();
+    unmount();
+
+    shell.set('usage_stats', () => {
+      throw { code: 'store', message: '读取请求日志失败' };
+    });
+    renderWithProviders(<StatsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('统计数据加载失败：读取请求日志失败');
+    expect(screen.queryByTestId('metric-requests')).not.toBeInTheDocument();
+  });
+
+  it('停留在统计页时，新请求日志事件会触发自动刷新', async () => {
+    renderWithProviders(<App initialPage="stats" />);
+    await screen.findByTestId('metric-requests');
+    const before = shell.callsOf('usage_stats').length;
+    const log = logsFixture[0];
+    if (!log) throw new Error('缺少日志示例数据');
+    act(() => {
+      shell.emit(EVENT_NAMES.requestLogAppended, log);
+    });
+    await waitFor(() => expect(shell.callsOf('usage_stats').length).toBeGreaterThan(before));
+    expect(shell.callsOf('usage_stats').at(-1)).toEqual({ range: statsFixtureToday.range });
+  });
+});
