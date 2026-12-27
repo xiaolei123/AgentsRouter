@@ -1,8 +1,8 @@
 # 规格场景覆盖审计
 
-本表对照 OpenSpec 变更 `local-ai-router-mvp` 的 11 份规格（变更已归档至 `openspec/changes/archive/2026-12-26-local-ai-router-mvp`，主规格位于 `openspec/specs/`），把每个 Requirement 的每个 Scenario 对应到自动化测试或验收项。
+本表对照 `openspec/specs/` 下的主规格（含从 `local-ai-router-mvp`、`usage-speed-cache-metrics` 归档的主规格，以及 `desktop-app/window-behavior` 的预置映射），把每个 Requirement 的每个 Scenario 对应到自动化测试或验收项。
 
-- 覆盖总数：11 份规格 / 128 条需求 / 216 个场景；本表逐条列出，无遗漏（由 `scripts/check-spec-coverage.mjs` 在 `npm run check` 中自动校验）。
+- 覆盖总数：12 份主规格 / 135 条需求 / 243 个场景，另含待归档 `desktop-app/window-behavior` 的 4 条需求 / 19 个场景；本表逐条列出，无遗漏（由 `scripts/check-spec-coverage.mjs` 在 `npm run check` 中自动校验）。
 - **Rust 单元测试**（`crates/ar-core/src/...` 内的 `#[test]`）与 **Rust 集成测试**（`crates/ar-core/tests/*.rs`，表中写 `Rust IT`）由 `cargo test --workspace` 执行。
 - **前端测试**（`src/**/*.test.tsx`）由 `npm run test` 执行。
 - **真机 A-x**：已在当前 Windows 机器上以 `npm run tauri dev` / 发布版可执行文件 + 本地模拟上游实际走查通过的项，记录见 [acceptance.md](acceptance.md) 的「真机走查记录」。
@@ -95,6 +95,11 @@
 | 查看与筛选日志 | 实时追加 | 前端 LogsPage.test「实时追加新请求到列表顶部并刷新当日用量」；Rust IT logging::broadcast_receiver_gets_new_logs_in_order；真机 A-2 |
 | 当日用量汇总 | 按厂商汇总 | Rust store::usage_aggregation_groups_by_vendor_and_model_within_day；前端 LogsPage.test「展示当日用量汇总与日志列表」；真机 A-2 |
 | 可以清空日志 | 清空 | Rust logs::clear_removes_buffered_and_stored_logs；前端 LogsPage.test「清空日志需确认，确认后列表清空且当日用量归零」 |
+| 记录真实首字时间 | 流式请求记录首字时间 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
+| 记录真实首字时间 | 首字前失败或取消为空 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
+| 记录真实首字时间 | 非流式为空 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
+| 记录真实首字时间 | 旧日志回退 | Rust stats::first_token_time_is_preferred_and_decode_ms_only_counts_eligible_streams；前端 LogsPage.test「旧日志没有真实首字时间时回退响应头时间计算首字与速度」；format.test「有效首字时间优先真实首字时间，旧日志回退响应头时间」 |
+| 记录真实首字时间 | 升级保留旧日志 | Rust store::migrating_from_v1_keeps_old_logs_and_adds_null_first_token_ms |
 
 ## 5. 协议转换（protocol/conversion）
 
@@ -281,14 +286,67 @@
 | 会话之间互不影响 | 两个会话 | Rust session::sessions_do_not_affect_each_other |
 | 可以关闭会话粘性 | 关闭粘性 | Rust IT failover::session_affinity_binds_after_successful_failover_and_can_be_disabled；前端 SettingsPage.test「保存监听地址、端口、尝试次数上限与会话粘性；端口非法时提示」 |
 
+## 12. 用量指标（observability/usage-metrics）
+
+| 需求 | 场景 | 覆盖（自动化测试 / 验收项） |
+| --- | --- | --- |
+| 计算并展示缓存命中率 | 整体命中率 | 前端 StatsPage.test「展示指标卡、请求/Token 趋势、厂商/模型排行、失败类别与协议分布」 |
+| 计算并展示缓存命中率 | 无输入时的显示 | 前端 StatsPage.test「输入为 0 时命中率显示 —，没有符合条件的流式请求时平均速度显示 —」 |
+| 计算并展示缓存命中率 | 分组命中率 | 前端 StatsPage.test「展示指标卡…」（厂商 / 模型排行明细） |
+| 计算并展示缓存命中率 | 日志单条命中率 | 前端 LogsPage.test「展开详情显示尝试轨迹、转换损失、用量与错误」 |
+| 计算并展示平均生成速度 | 按 token 加权而非简单平均 | 前端 StatsPage.test「展示指标卡…」；Rust stats::today_aggregates_metrics_breakdowns_and_hourly_buckets |
+| 计算并展示平均生成速度 | 排除不符合条件的请求 | Rust stats::first_token_time_is_preferred_and_decode_ms_only_counts_eligible_streams；前端 StatsPage.test「输入为 0 时…」 |
+| 计算并展示平均生成速度 | 无速度数据 | 前端 StatsPage.test「输入为 0 时…」；format.test「formatSpeed 按 tokens/s 保留 1 位小数，无数据返回 —」 |
+| 计算并展示平均生成速度 | 按厂商与模型展示速度 | 前端 StatsPage.test「展示指标卡…」（厂商 / 模型排行平均速度） |
+| 计算并展示平均生成速度 | 日志单条速度 | 前端 LogsPage.test「展开详情…」；format.test「logSpeed 只统计流式成功且有输出的请求」 |
+| 模型列表展示当前实时速度 | 生成中实时更新 | Rust live::waiting_then_generating_then_removed_without_completion、live::active_stream_takes_over_from_decayed_completed_speed；Rust IT service::model_speeds_and_filtered_stats_follow_streaming_requests；前端 ModelsPage.test「按厂商与类型筛选，展示上下文窗口与能力」 |
+| 模型列表展示当前实时速度 | 请求结束后逐渐变小 | Rust live::completed_speed_decays_to_zero_when_idle |
+| 模型列表展示当前实时速度 | 空闲与无记录 | Rust live::completed_speed_decays_to_zero_when_idle；前端 ModelsPage.test「没有实时速度记录的模型显示 —」（从未请求显示 —；空闲显示 0.0 见 live 测试与真机走查） |
+| 模型列表展示当前实时速度 | 模型页不展示平均速度 | 前端 ModelsPage.test「按厂商与类型筛选，展示上下文窗口与能力」（速度列不含「平均」） |
+| 模型列表展示当前实时速度 | 离开页面停止轮询 | 前端 useModelSpeedsQuery（仅 ModelsPage 挂载时轮询，refetchIntervalInBackground: false）；真机走查离开模型页后不再调用 model_speeds |
+| 统计页按厂商与模型筛选 | 按厂商筛选 | Rust stats::compute_filtered_narrows_to_vendor_and_upstream_model；前端 StatsPage.test「按厂商与模型筛选统计，结果跟随筛选变化」 |
+| 统计页按厂商与模型筛选 | 按厂商与模型筛选 | Rust stats::compute_filtered_narrows_to_vendor_and_upstream_model；Rust IT service::model_speeds_and_filtered_stats_follow_streaming_requests；前端 StatsPage.test「按厂商与模型筛选统计，结果跟随筛选变化」 |
+| 统计页按厂商与模型筛选 | 切换厂商重置模型 | 前端 StatsPage.test「按厂商与模型筛选统计，结果跟随筛选变化」 |
+| 统计页按厂商与模型筛选 | 筛选无结果 | 前端 StatsPage.test「没有请求时显示空状态；加载失败显示错误原因」；Rust stats::unknown_range_and_empty_logs |
+| Token 趋势分段互斥 | 缓存不重复计入 | 前端 StatsPage.test「展示指标卡、请求/Token 趋势…」（Token 趋势堆叠分段） |
+| Token 趋势分段互斥 | 推理不重复计入 | 前端 StatsPage.test「展示指标卡、请求/Token 趋势…」（非推理输出与推理分段） |
+| 统计页指标区完整呈现 | 八项指标齐全 | 前端 StatsPage.test「展示指标卡…」 |
+| 统计页指标区完整呈现 | 窄窗口排布 | StatsPage.tsx 指标区 `grid-cols-2 md:grid-cols-4`；窗口走查无横向溢出 |
+
+## 13. 桌面窗口行为（desktop-app/window-behavior）
+
+| 需求 | 场景 | 覆盖（自动化测试 / 验收项） |
+| --- | --- | --- |
+| 禁用浏览器功能与快捷键 | 刷新快捷键不重载 | 前端 desktopGuards.test「拦截浏览器快捷键，但输入框内 Ctrl+A 与编辑快捷键正常」；真机走查（tauri dev 按 F5 / Ctrl+R 不刷新） |
+| 禁用浏览器功能与快捷键 | 开发者工具不打开 | tauri.conf.json `devtools: false`；真机走查（F12 / Ctrl+Shift+I 不出现检查器） |
+| 禁用浏览器功能与快捷键 | 浏览器快捷键与缩放被拦截 | 前端 desktopGuards.test「拦截浏览器快捷键…」「拦截 Ctrl+滚轮，普通滚轮放行」；真机走查 |
+| 禁用浏览器功能与快捷键 | 输入编辑快捷键正常 | 前端 desktopGuards.test「拦截浏览器快捷键…」；EditContextMenu.test「剪切、粘贴与全选更新受控输入值」；真机走查 |
+| 禁用浏览器功能与快捷键 | 拖入文件不跳转 | 前端 desktopGuards.test「阻止文件与链接拖放，普通文本拖放放行」；真机走查 |
+| 限定文本可选范围 | 非输入区域 Ctrl+A 不全选页面 | 前端 desktopGuards.test「拦截浏览器快捷键…」；真机走查 |
+| 限定文本可选范围 | 输入框内 Ctrl+A 全选 | 前端 desktopGuards.test「拦截浏览器快捷键…」；真机走查 |
+| 限定文本可选范围 | 非内容区不可拖选 | src/index.css `@layer base` 规则；前端 desktopGuards.test「阻止鼠标侧键与不可选区域的 selectstart」；真机走查 |
+| 限定文本可选范围 | 指定内容可选中复制 | 前端 ConnectPage.test / LogsPage.test / App.test 的 `select-text` 断言；desktopGuards.test「只允许输入控件与 select-text 区域开始选择」；真机走查 |
+| 限定文本可选范围 | 复制按钮不受影响 | 前端 ConnectPage.test「展示带 /v1 与不带 /v1 两种地址、掩码密钥并支持一键复制」；真机走查 |
+| 输入框右键编辑菜单 | 输入框右键显示应用菜单 | 前端 EditContextMenu.test「输入框右键显示应用菜单、通过 Portal 渲染，非输入区不弹出菜单」 |
+| 输入框右键编辑菜单 | 选区相关菜单项禁用 | 前端 EditContextMenu.test「输入框右键显示应用菜单…」「只读输入框禁用剪切与粘贴，禁用输入框不弹菜单」 |
+| 输入框右键编辑菜单 | 剪切复制粘贴与全选生效 | 前端 EditContextMenu.test「有选区时启用剪切与复制…」「剪切、粘贴与全选更新受控输入值」；textEditing.test「读取选区并复制所选文本」「剪切复制所选文本并移除选区」「粘贴替换选区并遵守 maxLength」；真机走查 |
+| 输入框右键编辑菜单 | 只读与禁用字段 | 前端 EditContextMenu.test「只读输入框禁用剪切与粘贴，禁用输入框不弹菜单」；textEditing.test「只读控件可复制与全选，但不能剪切或粘贴」；真机走查 |
+| 输入框右键编辑菜单 | 非输入区域右键无菜单 | 前端 desktopGuards.test「右键阻止原生菜单，可编辑输入框触发回调」「键盘触发右键时以输入框左下角为落点，非输入区不触发回调」；EditContextMenu.test「输入框右键显示应用菜单…」；真机走查 |
+| 输入框右键编辑菜单 | 菜单关闭 | 前端 EditContextMenu.test「支持方向键导航、Enter 执行与 Esc / 外部点击 / 滚动 / 失焦关闭」；真机走查 |
+| 关闭表单浏览器辅助 | 拼写检查关闭 | 前端 ui.test「默认关闭拼写检查与自动填充，密码字段使用 new-password」；真机走查 |
+| 关闭表单浏览器辅助 | 自动填充关闭 | 前端 ui.test「默认关闭拼写检查…」；真机走查 |
+| 关闭表单浏览器辅助 | 密码字段不回填 | 前端 ui.test「…密码字段使用 new-password」；VendorFormDialog / VendorsPage 密钥输入 `autoComplete="new-password"`；真机走查 |
+
 ## 汇总
 
 | 规格 | 需求数 | 场景数 |
 | --- | ---: | ---: |
 | desktop-app/connect-guides | 7 | 12 |
 | desktop-app/shell | 11 | 14 |
+| desktop-app/window-behavior | 4 | 19 |
 | gateway/local-endpoint | 15 | 27 |
-| observability/request-log | 9 | 13 |
+| observability/request-log | 10 | 18 |
+| observability/usage-metrics | 6 | 22 |
 | protocol/conversion | 22 | 40 |
 | providers/model-discovery | 10 | 17 |
 | providers/vendor-management | 10 | 23 |
@@ -296,4 +354,4 @@
 | routing/failure-classification | 15 | 25 |
 | routing/model-routes | 10 | 16 |
 | routing/session-affinity | 7 | 10 |
-| 合计 | 128 | 216 |
+| 合计 | 139 | 262 |

@@ -20,6 +20,7 @@ pub mod failure;
 pub mod gateway;
 pub mod health;
 pub mod ir;
+pub mod live;
 pub mod logs;
 pub mod model_catalog;
 pub mod presets;

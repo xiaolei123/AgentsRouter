@@ -311,7 +311,7 @@ export function VendorsPage() {
       />
 
       {actionError ? (
-        <Notice tone="danger" role="alert" className="mb-4">
+        <Notice tone="danger" role="alert" className="mb-4 select-text">
           {actionError}
         </Notice>
       ) : null}
@@ -604,7 +604,7 @@ function VendorCardActions({
         </div>
       </div>
       {result ? (
-        <Notice tone={result.tone} role="status">
+        <Notice tone={result.tone} role="status" className="select-text">
           {result.text}
         </Notice>
       ) : null}
@@ -753,7 +753,7 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
                       id="preset-key"
                       type={showKey ? 'text' : 'password'}
                       value={apiKey}
-                      autoComplete="off"
+                      autoComplete="new-password"
                       spellCheck={false}
                       placeholder="粘贴厂商提供的 API Key"
                       onChange={(event) => setApiKey(event.target.value)}
@@ -782,7 +782,7 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
           ) : null}
 
           {error ? (
-            <Notice tone="danger" role="alert">
+            <Notice tone="danger" role="alert" className="select-text">
               {error}
             </Notice>
           ) : null}

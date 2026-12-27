@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use ar_core::config::{ModelOverride, RouteRule, Settings, Vendor};
 use ar_core::discovery::RefreshOutcome;
 use ar_core::health::ScopeReport;
+use ar_core::live::ModelSpeedView;
 use ar_core::logs::RequestLog;
 use ar_core::presets::Preset;
 use ar_core::runlog::RunLogGuard;
@@ -235,6 +236,15 @@ pub fn set_model_override(
 }
 
 #[tauri::command]
+pub fn set_vendor_enabled_models(
+    state: State<'_, AppState>,
+    vendor_id: String,
+    model_ids: Vec<String>,
+) -> CmdResult<()> {
+    state.service()?.set_vendor_enabled_models(&vendor_id, &model_ids)
+}
+
+#[tauri::command]
 pub fn add_manual_model(
     state: State<'_, AppState>,
     vendor_id: String,
@@ -288,8 +298,18 @@ pub fn today_usage(state: State<'_, AppState>) -> CmdResult<UsageSummary> {
 }
 
 #[tauri::command]
-pub fn usage_stats(state: State<'_, AppState>, range: String) -> CmdResult<StatsSummary> {
-    state.service()?.usage_stats(&range)
+pub fn usage_stats(
+    state: State<'_, AppState>,
+    range: String,
+    vendor_id: Option<String>,
+    model_id: Option<String>,
+) -> CmdResult<StatsSummary> {
+    state.service()?.usage_stats_filtered(&range, vendor_id.as_deref(), model_id.as_deref())
+}
+
+#[tauri::command]
+pub fn model_speeds(state: State<'_, AppState>) -> CmdResult<Vec<ModelSpeedView>> {
+    Ok(state.service()?.model_speeds())
 }
 
 // ---------- 其他 ----------
@@ -301,6 +321,15 @@ pub fn copy_text(app: tauri::AppHandle, text: String) -> CmdResult<()> {
     app.clipboard()
         .write_text(text)
         .map_err(|error| ServiceError::new("clipboard", format!("写入剪贴板失败: {error}")))
+}
+
+/// 从系统剪贴板读取文本（输入框右键「粘贴」用）。
+#[tauri::command]
+pub fn read_text(app: tauri::AppHandle) -> CmdResult<String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard()
+        .read_text()
+        .map_err(|error| ServiceError::new("clipboard", format!("读取剪贴板失败: {error}")))
 }
 
 #[tauri::command]

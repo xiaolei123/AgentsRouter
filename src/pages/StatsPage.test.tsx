@@ -30,15 +30,40 @@ describe('StatsPage 统计图表', () => {
     expect(requests).toHaveTextContent('4 成功 · 1 失败 · 0 取消');
     expect(screen.getByTestId('metric-success-rate')).toHaveTextContent('80.0%');
     expect(screen.getByTestId('metric-failovers')).toHaveTextContent('1');
+    const cacheHit = screen.getByTestId('metric-cache-hit-rate');
+    expect(cacheHit).toHaveTextContent('缓存命中率');
+    expect(cacheHit).toHaveTextContent('10.0%');
+    expect(cacheHit).toHaveTextContent('缓存读取 120 / 输入 1,200');
     const input = screen.getByTestId('metric-input-tokens');
     expect(input).toHaveTextContent('1,200');
     expect(input).toHaveTextContent('缓存读取 120');
     const output = screen.getByTestId('metric-output-tokens');
     expect(output).toHaveTextContent('340');
     expect(output).toHaveTextContent('推理 40');
+    const avgSpeed = screen.getByTestId('metric-avg-speed');
+    expect(avgSpeed).toHaveTextContent('平均生成速度');
+    expect(avgSpeed).toHaveTextContent('136.0 tokens/s');
+    expect(avgSpeed).toHaveTextContent('流式请求 · 按 token 加权');
     const latency = screen.getByTestId('metric-avg-latency');
     expect(latency).toHaveTextContent('980 ms');
     expect(latency).toHaveTextContent('首字 220 ms');
+
+    // 指标区 8 格，宽窗口 4 列、窄窗口 2 列。
+    for (const id of [
+      'requests',
+      'success-rate',
+      'failovers',
+      'cache-hit-rate',
+      'input-tokens',
+      'output-tokens',
+      'avg-speed',
+      'avg-latency',
+    ]) {
+      expect(screen.getByTestId(`metric-${id}`)).toBeInTheDocument();
+    }
+    const grid = screen.getByTestId('metric-requests').parentElement;
+    expect(grid?.className).toContain('grid-cols-2');
+    expect(grid?.className).toContain('md:grid-cols-4');
 
     // 请求趋势：24 个小时桶，10 点与 11 点有数据。
     const requestSvg = screen.getByTestId('chart-requests-svg');
@@ -48,19 +73,35 @@ describe('StatsPage 统计图表', () => {
     expect(screen.getByTestId('chart-requests-bar-11').textContent).toContain('成功：1');
     expect(screen.getByTestId('chart-requests-bar-11').textContent).toContain('失败：1');
 
-    // Token 趋势。
+    // Token 趋势：互斥分段，缓存与推理不重复计入。
     const tokenSvg = screen.getByTestId('chart-tokens-svg');
     expect(tokenSvg).toHaveAccessibleName(/Token 用量趋势/);
-    expect(screen.getByTestId('chart-tokens-bar-10').textContent).toContain('输入：800');
-    expect(screen.getByTestId('chart-tokens-bar-10').textContent).toContain('输出：200');
+    const tokenChart = screen.getByTestId('chart-tokens');
+    expect(within(tokenChart).getByText('未缓存输入')).toBeInTheDocument();
+    expect(within(tokenChart).getByText('非推理输出')).toBeInTheDocument();
+    const bar10 = screen.getByTestId('chart-tokens-bar-10').textContent ?? '';
+    expect(bar10).toContain('未缓存输入：680');
+    expect(bar10).toContain('缓存读取：120');
+    expect(bar10).toContain('非推理输出：160');
+    expect(bar10).toContain('推理：40');
+    expect(bar10).not.toContain('输入：800');
+    expect(bar10).not.toContain('输出：200');
+    const bar11 = screen.getByTestId('chart-tokens-bar-11').textContent ?? '';
+    expect(bar11).toContain('未缓存输入：400');
+    expect(bar11).toContain('非推理输出：140');
 
-    // 厂商排行：映射成显示名，按 Token 总量排序（厂商甲 1000 > 厂商乙 540）。
+    // 厂商排行：映射成显示名，按 Token 总量排序（厂商甲 1000 > 厂商乙 540），附命中率与平均速度。
     const vendors = screen.getByTestId('chart-vendors');
     expect(within(vendors).getByText('厂商甲')).toBeInTheDocument();
     expect(within(vendors).getByText('厂商乙')).toBeInTheDocument();
     expect(within(vendors).getByText('1K tokens')).toBeInTheDocument();
     expect(within(vendors).getByText('540 tokens')).toBeInTheDocument();
-    expect(within(vendors).getByText('3 次请求 · 0 次切换')).toBeInTheDocument();
+    expect(
+      within(vendors).getByText('3 次请求 · 0 次切换 · 命中 15.0% · 平均 100.0 tokens/s'),
+    ).toBeInTheDocument();
+    expect(
+      within(vendors).getByText('2 次请求 · 1 次切换 · 命中 0.0% · 平均 280.0 tokens/s'),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('chart-vendors-bar-v_a')).toHaveStyle({ width: '100%' });
     expect(screen.getByTestId('chart-vendors-bar-v_b')).toHaveStyle({ width: '54%' });
 
@@ -68,6 +109,9 @@ describe('StatsPage 统计图表', () => {
     const models = screen.getByTestId('chart-models');
     expect(within(models).getByText('shared')).toBeInTheDocument();
     expect(within(models).getByText('coding')).toBeInTheDocument();
+    expect(
+      within(models).getByText('4 次请求 · 1 次切换 · 命中 12.0% · 平均 133.3 tokens/s'),
+    ).toBeInTheDocument();
 
     // 失败类别分布。
     const failures = screen.getByTestId('chart-failures');
@@ -90,10 +134,18 @@ describe('StatsPage 统计图表', () => {
     const user = userEvent.setup();
     renderWithProviders(<StatsPage />);
     await screen.findByTestId('metric-requests');
-    expect(shell.callsOf('usage_stats')).toEqual([{ range: 'today' }]);
+    expect(shell.callsOf('usage_stats')).toEqual([
+      { range: 'today', vendorId: null, modelId: null },
+    ]);
 
     await user.click(screen.getByRole('button', { name: '近 7 天' }));
-    await waitFor(() => expect(shell.callsOf('usage_stats')).toContainEqual({ range: '7d' }));
+    await waitFor(() =>
+      expect(shell.callsOf('usage_stats')).toContainEqual({
+        range: '7d',
+        vendorId: null,
+        modelId: null,
+      }),
+    );
     await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('9'));
     expect(screen.getByRole('button', { name: '近 7 天' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('chart-requests-svg')).toHaveTextContent('12-20');
@@ -105,7 +157,92 @@ describe('StatsPage 统计图表', () => {
     const before = shell.callsOf('usage_stats').length;
     await user.click(screen.getByRole('button', { name: '刷新' }));
     await waitFor(() => expect(shell.callsOf('usage_stats').length).toBeGreaterThan(before));
-    expect(shell.callsOf('usage_stats').at(-1)).toEqual({ range: 'today' });
+    expect(shell.callsOf('usage_stats').at(-1)).toEqual({
+      range: 'today',
+      vendorId: null,
+      modelId: null,
+    });
+  });
+
+  it('按厂商与模型筛选统计，结果跟随筛选变化', async () => {
+    const user = userEvent.setup();
+    const filtered = {
+      ...statsFixtureToday,
+      requests: 1,
+      ok: 1,
+      failed: 0,
+      failovers: 0,
+      input_tokens: 800,
+      output_tokens: 200,
+      cache_read_tokens: 120,
+      reasoning_tokens: 40,
+      decode_ms: 2_000,
+      by_vendor: [statsFixtureToday.by_vendor[0]!],
+      by_model: [statsFixtureToday.by_model[1]!],
+    };
+    shell.set('usage_stats', (args) => {
+      if (args?.vendorId === 'v_a' && args?.modelId === 'shared') return filtered;
+      return statsFixtureToday;
+    });
+    renderWithProviders(<StatsPage />);
+    await screen.findByTestId('metric-requests');
+    expect(screen.getByTestId('metric-requests')).toHaveTextContent('5');
+
+    await user.selectOptions(screen.getByLabelText('厂商'), 'v_a');
+    await waitFor(() =>
+      expect(shell.callsOf('usage_stats')).toContainEqual({
+        range: 'today',
+        vendorId: 'v_a',
+        modelId: null,
+      }),
+    );
+    const modelSelect = screen.getByLabelText('模型') as HTMLSelectElement;
+    await waitFor(() =>
+      expect(Array.from(modelSelect.options).map((option) => option.value)).toEqual([
+        'all',
+        'shared',
+        'text-embedding-3-small',
+      ]),
+    );
+
+    await user.selectOptions(modelSelect, 'shared');
+    await waitFor(() =>
+      expect(shell.callsOf('usage_stats')).toContainEqual({
+        range: 'today',
+        vendorId: 'v_a',
+        modelId: 'shared',
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('1'));
+
+    // 切换厂商时模型筛选重置为全部模型。
+    await user.selectOptions(screen.getByLabelText('厂商'), 'v_b');
+    await waitFor(() =>
+      expect(shell.callsOf('usage_stats')).toContainEqual({
+        range: 'today',
+        vendorId: 'v_b',
+        modelId: null,
+      }),
+    );
+    expect(modelSelect.value).toBe('all');
+  });
+
+  it('输入为 0 时命中率显示 —，没有符合条件的流式请求时平均速度显示 —', async () => {
+    shell.set('usage_stats', () => ({
+      ...statsFixtureToday,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      decode_ms: 0,
+    }));
+    renderWithProviders(<StatsPage />);
+    const cacheHit = await screen.findByTestId('metric-cache-hit-rate');
+    expect(cacheHit).toHaveTextContent('缓存命中率');
+    expect(within(cacheHit).getByText('—')).toBeInTheDocument();
+    const avgSpeed = screen.getByTestId('metric-avg-speed');
+    expect(within(avgSpeed).getByText('—')).toBeInTheDocument();
   });
 
   it('没有请求时显示空状态；加载失败显示错误原因', async () => {
@@ -135,6 +272,10 @@ describe('StatsPage 统计图表', () => {
       shell.emit(EVENT_NAMES.requestLogAppended, log);
     });
     await waitFor(() => expect(shell.callsOf('usage_stats').length).toBeGreaterThan(before));
-    expect(shell.callsOf('usage_stats').at(-1)).toEqual({ range: statsFixtureToday.range });
+    expect(shell.callsOf('usage_stats').at(-1)).toEqual({
+      range: statsFixtureToday.range,
+      vendorId: null,
+      modelId: null,
+    });
   });
 });

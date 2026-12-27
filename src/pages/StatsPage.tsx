@@ -4,8 +4,10 @@ import { PageHeader } from '@/components/PageHeader';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { HorizontalBarChart, type HorizontalBarItem } from '@/components/charts/HorizontalBarChart';
 import { StackedBarChart, type StackedPoint, type StackedSeries } from '@/components/charts/StackedBarChart';
-import { Button } from '@/components/ui/Button';
 import { Card, CardDescription, CardTitle } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Notice } from '@/components/ui/Notice';
 import { Segmented } from '@/components/ui/Segmented';
 import { t } from '@/i18n/zh';
@@ -14,11 +16,13 @@ import {
   formatDuration,
   formatNumber,
   formatPercent,
+  formatSpeed,
 } from '@/lib/format';
 import {
   FAILURE_CLASS_LABEL,
   protocolLabel,
   type FailureClass,
+  type ModelView,
   type Protocol,
   type StatsBreakdown,
   type StatsRange,
@@ -26,11 +30,13 @@ import {
 } from '@/lib/types';
 import {
   errorMessage,
+  useModelsQuery,
   useStatsQuery,
   useVendorsQuery,
 } from '@/state/queries';
 
 const EMPTY_VENDORS: Vendor[] = [];
+const EMPTY_MODELS: ModelView[] = [];
 
 const chart = (index: number) => `var(--ar-chart-${index})`;
 const STATUS_COLORS = { ok: chart(2), failed: chart(4), cancelled: chart(3) };
@@ -103,7 +109,17 @@ function breakdownItems(
   return rows
     .map((row) => {
       const total = row.input_tokens + row.output_tokens;
-      const detail = `${t('stats.requestsUnit', { count: formatNumber(row.requests) })} · ${t('stats.switchesUnit', { count: formatNumber(row.failovers) })}`;
+      const parts = [
+        t('stats.requestsUnit', { count: formatNumber(row.requests) }),
+        t('stats.switchesUnit', { count: formatNumber(row.failovers) }),
+      ];
+      if (row.input_tokens > 0) {
+        parts.push(t('stats.rankHitRate', { value: formatPercent(row.cache_read_tokens, row.input_tokens) }));
+      }
+      if (row.output_tokens > 0 && row.decode_ms > 0) {
+        parts.push(t('stats.rankAvgSpeed', { value: formatSpeed(row.output_tokens, row.decode_ms) }));
+      }
+      const detail = parts.join(' · ');
       return {
         id: row.key || '__unmatched__',
         label: labelOf(row.key),
@@ -123,9 +139,13 @@ function breakdownItems(
 
 export function StatsPage() {
   const [range, setRange] = useState<StatsRange>('today');
-  const statsQuery = useStatsQuery(range);
+  const [vendorFilter, setVendorFilter] = useState('all');
+  const [modelFilter, setModelFilter] = useState('all');
+  const statsQuery = useStatsQuery(range, vendorFilter, modelFilter);
   const vendorsQuery = useVendorsQuery();
+  const modelsQuery = useModelsQuery();
   const vendors = vendorsQuery.data ?? EMPTY_VENDORS;
+  const models = modelsQuery.data ?? EMPTY_MODELS;
   const summary = statsQuery.data;
 
   const vendorName = useMemo(() => {
@@ -133,16 +153,25 @@ export function StatsPage() {
     return (id: string) => map.get(id) ?? id;
   }, [vendors]);
 
+  const modelOptions = useMemo(() => {
+    const ids = new Set<string>();
+    for (const model of models) {
+      if (vendorFilter !== 'all' && model.vendor_id !== vendorFilter) continue;
+      ids.add(model.model_id);
+    }
+    return Array.from(ids).sort();
+  }, [models, vendorFilter]);
+
   const statusSeries: StackedSeries[] = [
     { key: 'ok', label: t('stats.success'), color: STATUS_COLORS.ok },
     { key: 'failed', label: t('stats.failed'), color: STATUS_COLORS.failed },
     { key: 'cancelled', label: t('stats.cancelled'), color: STATUS_COLORS.cancelled },
   ];
   const tokenSeries: StackedSeries[] = [
-    { key: 'input', label: t('stats.input'), color: TOKEN_COLORS.input },
-    { key: 'output', label: t('stats.output'), color: TOKEN_COLORS.output },
+    { key: 'uncached_input', label: t('stats.uncachedInput'), color: TOKEN_COLORS.input },
     { key: 'cache_read', label: t('stats.cacheRead'), color: TOKEN_COLORS.cache_read },
     { key: 'cache_write', label: t('stats.cacheWrite'), color: TOKEN_COLORS.cache_write },
+    { key: 'non_reasoning_output', label: t('stats.nonReasoningOutput'), color: TOKEN_COLORS.output },
     { key: 'reasoning', label: t('stats.reasoning'), color: TOKEN_COLORS.reasoning },
   ];
 
@@ -153,10 +182,13 @@ export function StatsPage() {
   const tokenPoints: StackedPoint[] = (summary?.timeline ?? []).map((point) => ({
     label: point.label,
     values: {
-      input: point.input_tokens,
-      output: point.output_tokens,
+      uncached_input: Math.max(
+        point.input_tokens - point.cache_read_tokens - point.cache_write_tokens,
+        0,
+      ),
       cache_read: point.cache_read_tokens,
       cache_write: point.cache_write_tokens,
+      non_reasoning_output: Math.max(point.output_tokens - point.reasoning_tokens, 0),
       reasoning: point.reasoning_tokens,
     },
   }));
@@ -218,6 +250,44 @@ export function StatsPage() {
         }
       />
 
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="w-44">
+          <Field htmlFor="stats-vendor-filter" label={t('stats.filterVendor')}>
+            <NativeSelect
+              id="stats-vendor-filter"
+              value={vendorFilter}
+              onChange={(event) => {
+                setVendorFilter(event.target.value);
+                setModelFilter('all');
+              }}
+            >
+              <option value="all">{t('stats.vendorAll')}</option>
+              {vendors.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        <div className="w-52">
+          <Field htmlFor="stats-model-filter" label={t('stats.filterModel')}>
+            <NativeSelect
+              id="stats-model-filter"
+              value={modelFilter}
+              onChange={(event) => setModelFilter(event.target.value)}
+            >
+              <option value="all">{t('stats.modelAll')}</option>
+              {modelOptions.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+      </div>
+
       {statsQuery.isError ? (
         <Notice tone="danger" role="alert" className="mb-4">
           {t('stats.errorTitle')}：{errorMessage(statsQuery.error)}
@@ -242,7 +312,7 @@ export function StatsPage() {
       {summary && !isEmpty ? (
         <div className="space-y-5">
           <div className="overflow-hidden rounded-panel border border-separator bg-separator">
-            <div className="grid grid-cols-2 gap-px md:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-px md:grid-cols-4">
               <MetricCell
                 id="requests"
                 label={t('stats.totalRequests')}
@@ -266,6 +336,15 @@ export function StatsPage() {
                 hint={t('stats.hintFailovers')}
               />
               <MetricCell
+                id="cache-hit-rate"
+                label={t('stats.cacheHitRate')}
+                value={formatPercent(summary.cache_read_tokens, summary.input_tokens)}
+                hint={t('stats.hintCacheHitRate', {
+                  cacheRead: formatNumber(summary.cache_read_tokens),
+                  input: formatNumber(summary.input_tokens),
+                })}
+              />
+              <MetricCell
                 id="input-tokens"
                 label={t('stats.inputTokens')}
                 value={formatNumber(summary.input_tokens)}
@@ -278,12 +357,18 @@ export function StatsPage() {
                 hint={t('stats.hintOutput', { value: formatNumber(summary.reasoning_tokens) })}
               />
               <MetricCell
+                id="avg-speed"
+                label={t('stats.avgSpeed')}
+                value={formatSpeed(summary.output_tokens, summary.decode_ms)}
+                hint={t('stats.hintAvgSpeed')}
+              />
+              <MetricCell
                 id="avg-latency"
                 label={t('stats.avgLatency')}
                 value={summary.avg_total_ms === null ? '—' : formatDuration(summary.avg_total_ms)}
                 hint={t('stats.hintLatency', {
                   value:
-                    summary.avg_first_byte_ms === null ? '—' : formatDuration(summary.avg_first_byte_ms),
+                    summary.avg_first_token_ms === null ? '—' : formatDuration(summary.avg_first_token_ms),
                 })}
               />
             </div>

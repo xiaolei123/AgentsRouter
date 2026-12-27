@@ -22,6 +22,7 @@ use crate::discovery::{HttpModelFetcher, RefreshOutcome, Trigger};
 use crate::failover::{Engine, RejectedParams, UnknownModelPolicy};
 use crate::gateway::{Gateway, StartError};
 use crate::health::{Health, ScopeReport};
+use crate::live::{LiveRegistry, ModelSpeedView};
 use crate::logs::system_clock;
 use crate::logs::{recent_logs, LogWriter, RequestLog};
 use crate::model_catalog::{trim_models_dev, CatalogState, ModelCatalog, MODELS_DEV_URL};
@@ -315,6 +316,7 @@ pub struct Service {
     gateway: Arc<Gateway>,
     logs: Arc<LogWriter>,
     catalog: Arc<CatalogState>,
+    live: Arc<LiveRegistry>,
     events: broadcast::Sender<ServiceEvent>,
     server_error: Mutex<Option<String>>,
     /// 启动时捕获的 tokio 运行时句柄；让同步方法（如保存厂商）也能从任意线程
@@ -353,6 +355,7 @@ impl Service {
         let sessions = Arc::new(SessionAffinity::default());
         let clients = Arc::new(ClientRegistry::new());
         let rejected = Arc::new(RejectedParams::new());
+        let live = Arc::new(LiveRegistry::new());
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let writer = Arc::new(LogWriter::spawn(Arc::clone(&store), system_clock()));
         // 日志落库后转发给界面，并顺带推送健康状态。
@@ -387,7 +390,8 @@ impl Service {
             )
             .with_unknown_model(policy)
             .with_logs(writer.clone())
-            .with_catalog(Arc::clone(&catalog_state)),
+            .with_catalog(Arc::clone(&catalog_state))
+            .with_live(Arc::clone(&live)),
         );
         let gateway = Arc::new(
             Gateway::new(Arc::clone(&engine), Arc::clone(&config))
@@ -403,6 +407,7 @@ impl Service {
             gateway,
             logs: writer,
             catalog: catalog_state,
+            live,
             events,
             server_error: Mutex::new(None),
             runtime,
@@ -779,6 +784,28 @@ impl Service {
         Ok(())
     }
 
+    /// 配置厂商启用的模型：勾选的模型可见（显示在模型页与公开模型列表），
+    /// 未勾选的模型设为隐藏；保留已有的能力覆盖。
+    pub fn set_vendor_enabled_models(
+        &self,
+        vendor_id: &str,
+        model_ids: &[String],
+    ) -> Result<(), ServiceError> {
+        let snapshot = self.config.snapshot();
+        if snapshot.vendor(vendor_id).is_none() {
+            return Err(ServiceError::new("vendor_not_found", format!("找不到厂商: {vendor_id}")));
+        }
+        let enabled: BTreeSet<&str> = model_ids.iter().map(String::as_str).collect();
+        for model in snapshot.models_of(vendor_id) {
+            let mut value =
+                snapshot.override_of(vendor_id, &model.model_id).cloned().unwrap_or_default();
+            value.hidden = Some(!enabled.contains(model.model_id.as_str()));
+            self.store.set_model_override(vendor_id, &model.model_id, &value)?;
+        }
+        self.config.reload(&self.store)?;
+        Ok(())
+    }
+
     /// 手动添加一个模型。
     pub fn add_manual_model(&self, vendor_id: &str, model_id: &str) -> Result<(), ServiceError> {
         let model_id = model_id.trim();
@@ -966,10 +993,30 @@ impl Service {
 
     /// 统计数据（`today` 按小时、`7d` 按天；数据来自本机最近 5000 条请求日志）。
     pub fn usage_stats(&self, range: &str) -> Result<StatsSummary, ServiceError> {
+        self.usage_stats_filtered(range, None, None)
+    }
+
+    /// 按厂商 / 上游模型筛选的统计数据；筛选为空表示全部。
+    pub fn usage_stats_filtered(
+        &self,
+        range: &str,
+        vendor_id: Option<&str>,
+        model_id: Option<&str>,
+    ) -> Result<StatsSummary, ServiceError> {
         let now = now_secs() as i64;
         let logs = recent_logs(&self.store, crate::logs::MAX_ROWS as usize)
             .map_err(|error| ServiceError::new("store", format!("读取请求日志失败: {error}")))?;
-        stats::compute(&logs, range, now).map_err(|message| ServiceError::new("invalid", message))
+        let filter = stats::StatsFilter {
+            vendor_id: vendor_id.map(str::to_owned).filter(|value| !value.is_empty()),
+            model_id: model_id.map(str::to_owned).filter(|value| !value.is_empty()),
+        };
+        stats::compute_filtered(&logs, range, now, &filter)
+            .map_err(|message| ServiceError::new("invalid", message))
+    }
+
+    /// 各模型当前的实时生成速度（活跃流按输出字符估算；完成后 3 秒内衰减到 0）。
+    pub fn model_speeds(&self) -> Vec<ModelSpeedView> {
+        self.live.model_speeds(Instant::now())
     }
 
     // ============================================================

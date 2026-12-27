@@ -1,5 +1,5 @@
 // 显示用的格式化工具：时间、耗时、密钥掩码、探测结果说明等。
-import type { ProbeOutcome, RefreshOutcome } from '@/lib/types';
+import type { ProbeOutcome, RefreshOutcome, RequestLog } from '@/lib/types';
 import { FAILURE_CLASS_LABEL, protocolLabel } from '@/lib/types';
 
 /** 把毫秒数格式化为易读的耗时。 */
@@ -77,6 +77,45 @@ export function formatCompact(value: number | null | undefined): string {
 export function formatPercent(part: number, total: number): string {
   if (total <= 0) return '—';
   return `${((part / total) * 100).toFixed(1)}%`;
+}
+
+/** 有效首字时间：优先真实首字时间，旧日志回退响应头时间。 */
+export function effectiveFirstTokenMs(
+  log: Pick<RequestLog, 'first_token_ms' | 'first_byte_ms'>,
+): number | null {
+  return log.first_token_ms ?? log.first_byte_ms;
+}
+
+/** 生成速度（tokens/s）；输出或耗时不合法时返回 null。 */
+function speedOf(tokens: number, ms: number): number | null {
+  if (tokens <= 0 || ms <= 0) return null;
+  return tokens / (ms / 1000);
+}
+
+/** 单条请求的生成速度（tokens/s）：仅成功、流式、有输出且生成耗时为正值时返回数值。 */
+export function logSpeed(
+  log: Pick<
+    RequestLog,
+    'ok' | 'stream' | 'usage' | 'first_token_ms' | 'first_byte_ms' | 'total_ms'
+  >,
+): number | null {
+  if (!log.ok || !log.stream || !log.usage || log.usage.output_tokens <= 0) return null;
+  const first = effectiveFirstTokenMs(log);
+  if (first === null) return null;
+  return speedOf(log.usage.output_tokens, log.total_ms - first);
+}
+
+/** 生成速度显示（保留 1 位小数）：`100.0 tokens/s`；无数据为 `—`。 */
+export function formatSpeed(tokens: number, ms: number): string {
+  const speed = speedOf(tokens, ms);
+  if (speed === null) return '—';
+  return `${speed.toFixed(1)} tokens/s`;
+}
+
+/** 速度数值显示（保留 1 位小数）：`250.0 tokens/s`；无数据为 `—`。 */
+export function formatTps(tps: number | null | undefined): string {
+  if (tps === null || tps === undefined || !Number.isFinite(tps)) return '—';
+  return `${tps.toFixed(1)} tokens/s`;
 }
 
 export interface ProbeSummary {

@@ -7,6 +7,7 @@ import { toCommandError } from '@/lib/shell';
 import type {
   DiscoveryProgress,
   HealthIssue,
+  ModelSpeedView,
   RequestLog,
   ServerStatus,
   ServiceErrorShape,
@@ -25,7 +26,9 @@ export const KEYS = {
   logs: ['logs', 200] as const,
   usage: ['usage'] as const,
   statsRoot: ['stats'] as const,
-  stats: (range: StatsRange) => ['stats', range] as const,
+  stats: (range: StatsRange, vendorId = 'all', modelId = 'all') =>
+    ['stats', range, vendorId, modelId] as const,
+  modelSpeeds: ['model-speeds'] as const,
   connectInfo: ['connect-info'] as const,
   settings: ['settings'] as const,
   autostart: ['autostart'] as const,
@@ -102,10 +105,26 @@ export function useUsageQuery() {
   return useQuery({ queryKey: KEYS.usage, queryFn: api.todayUsage });
 }
 
-export function useStatsQuery(range: StatsRange) {
+export function useStatsQuery(range: StatsRange, vendorId = 'all', modelId = 'all') {
   return useQuery<StatsSummary>({
-    queryKey: KEYS.stats(range),
-    queryFn: () => api.usageStats(range),
+    queryKey: KEYS.stats(range, vendorId, modelId),
+    queryFn: () =>
+      api.usageStats(
+        range,
+        vendorId === 'all' ? null : vendorId,
+        modelId === 'all' ? null : modelId,
+      ),
+    retry: false,
+  });
+}
+
+/** 各模型当前的实时生成速度：约每秒刷新，离开模型页后停止轮询。 */
+export function useModelSpeedsQuery() {
+  return useQuery<ModelSpeedView[]>({
+    queryKey: KEYS.modelSpeeds,
+    queryFn: api.modelSpeeds,
+    refetchInterval: 1000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 }
@@ -169,6 +188,7 @@ export function useGlobalEvents(): void {
           });
           queryClient.invalidateQueries({ queryKey: KEYS.usage });
           queryClient.invalidateQueries({ queryKey: KEYS.statsRoot });
+          queryClient.invalidateQueries({ queryKey: KEYS.modelSpeeds });
         }),
       );
       keep(

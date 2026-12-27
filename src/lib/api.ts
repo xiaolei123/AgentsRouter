@@ -5,6 +5,7 @@ import type {
   ConnectInfo,
   HealthIssue,
   ModelOverride,
+  ModelSpeedView,
   ModelView,
   OutletTestResult,
   Preset,
@@ -56,6 +57,8 @@ export const api = {
   listModels: () => callCommand<Model[]>('list_models'),
   setModelOverride: (vendorId: string, modelId: string, value: ModelOverride) =>
     callCommand<void>('set_model_override', { vendorId, modelId, value }),
+  setVendorEnabledModels: (vendorId: string, modelIds: string[]) =>
+    callCommand<void>('set_vendor_enabled_models', { vendorId, modelIds }),
   addManualModel: (vendorId: string, modelId: string) => callCommand<void>('add_manual_model', { vendorId, modelId }),
   removeModel: (vendorId: string, modelId: string) => callCommand<void>('remove_model', { vendorId, modelId }),
 
@@ -68,7 +71,9 @@ export const api = {
   recentLogs: (limit = 200) => callCommand<RequestLog[]>('recent_logs', { limit }),
   clearLogs: () => callCommand<void>('clear_logs'),
   todayUsage: () => callCommand<UsageSummary>('today_usage'),
-  usageStats: (range: StatsRange) => callCommand<StatsSummary>('usage_stats', { range }),
+  usageStats: (range: StatsRange, vendorId: string | null = null, modelId: string | null = null) =>
+    callCommand<StatsSummary>('usage_stats', { range, vendorId, modelId }),
+  modelSpeeds: () => callCommand<ModelSpeedView[]>('model_speeds'),
 
   // 其它
   updateModelCatalog: () => callCommand<CatalogUpdate>('update_model_catalog'),
@@ -76,6 +81,7 @@ export const api = {
   dataDir: () => callCommand<string>('data_dir'),
   openDataDir: () => callCommand<void>('open_data_dir'),
   copyText: (text: string) => callCommand<void>('copy_text', { text }),
+  readText: () => callCommand<string>('read_text'),
 };
 
 export type Api = typeof api;

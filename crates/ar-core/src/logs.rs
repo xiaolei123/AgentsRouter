@@ -94,9 +94,12 @@ pub struct RequestLog {
     /// 最终服务的上游模型名。
     #[serde(default)]
     pub upstream_model: Option<String>,
-    /// 首字耗时（毫秒）。
+    /// 首字节（响应头）耗时（毫秒）。
     #[serde(default)]
     pub first_byte_ms: Option<u64>,
+    /// 首个实质内容到达耗时（毫秒，与总耗时同一起点）；仅流式请求且提交后有值。
+    #[serde(default)]
+    pub first_token_ms: Option<u64>,
     /// 总耗时（毫秒）。
     pub total_ms: u64,
     /// token 用量（上游返回了才有）。
@@ -128,6 +131,7 @@ impl RequestLog {
             stream: self.stream,
             cancelled: self.cancelled,
             first_byte_ms: self.first_byte_ms.map(|value| value as i64),
+            first_token_ms: self.first_token_ms.map(|value| value as i64),
             total_ms: Some(self.total_ms as i64),
             usage: self.usage.as_ref().and_then(|usage| serde_json::to_string(usage).ok()),
             losses: serde_json::to_string(&self.losses).ok(),
@@ -151,6 +155,7 @@ impl RequestLog {
             vendor_id: row.vendor_id,
             upstream_model: row.upstream_model,
             first_byte_ms: row.first_byte_ms.map(|value| value.max(0) as u64),
+            first_token_ms: row.first_token_ms.map(|value| value.max(0) as u64),
             total_ms: row.total_ms.unwrap_or(0).max(0) as u64,
             usage: row.usage.as_deref().and_then(|raw| serde_json::from_str(raw).ok()),
             losses: row
@@ -334,6 +339,7 @@ mod tests {
             vendor_id: Some("A".to_owned()),
             upstream_model: Some(model.to_owned()),
             first_byte_ms: Some(42),
+            first_token_ms: Some(60),
             total_ms: 100,
             usage: Some(Usage::new(10, 5)),
             losses: vec!["停止序列".to_owned()],

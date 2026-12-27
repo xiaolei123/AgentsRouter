@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cpu, Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Cpu, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, SectionTitle } from '@/components/ui/Card';
@@ -14,12 +14,25 @@ import { Tip } from '@/components/ui/Tooltip';
 import { t } from '@/i18n/zh';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatTokens } from '@/lib/format';
-import { emptyOverride, type ModelOverride, type ModelView, type Vendor } from '@/lib/types';
-import { KEYS, errorMessage, useModelsQuery, useVendorsQuery } from '@/state/queries';
+import { formatTokens, formatTps } from '@/lib/format';
+import {
+  emptyOverride,
+  type ModelOverride,
+  type ModelSpeedView,
+  type ModelView,
+  type Vendor,
+} from '@/lib/types';
+import {
+  KEYS,
+  errorMessage,
+  useModelSpeedsQuery,
+  useModelsQuery,
+  useVendorsQuery,
+} from '@/state/queries';
 
 const EMPTY_MODELS: ModelView[] = [];
 const EMPTY_VENDORS: Vendor[] = [];
+const EMPTY_SPEEDS: ModelSpeedView[] = [];
 
 type KindFilter = 'all' | 'chat' | 'other';
 type TriState = 'inherit' | 'yes' | 'no';
@@ -62,8 +75,14 @@ export function ModelsPage() {
   const queryClient = useQueryClient();
   const modelsQuery = useModelsQuery();
   const vendorsQuery = useVendorsQuery();
+  const speedsQuery = useModelSpeedsQuery();
   const models = modelsQuery.data ?? EMPTY_MODELS;
   const vendors = vendorsQuery.data ?? EMPTY_VENDORS;
+  const speeds = speedsQuery.data ?? EMPTY_SPEEDS;
+  const speedByModel = useMemo(
+    () => new Map(speeds.map((item) => [`${item.vendor_id}/${item.model_id}`, item])),
+    [speeds],
+  );
 
   const [vendorFilter, setVendorFilter] = useState('all');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -76,6 +95,8 @@ export function ModelsPage() {
   const rows = useMemo(
     () =>
       models.filter((model) => {
+        // 模型页只显示在厂商编辑页勾选启用的模型。
+        if (model.hidden) return false;
         if (vendorFilter !== 'all' && model.vendor_id !== vendorFilter) return false;
         if (kindFilter === 'chat' && !model.is_chat) return false;
         if (kindFilter === 'other' && model.is_chat) return false;
@@ -88,24 +109,6 @@ export function ModelsPage() {
     void queryClient.invalidateQueries({ queryKey: KEYS.models });
     void queryClient.invalidateQueries({ queryKey: KEYS.routes });
     void queryClient.invalidateQueries({ queryKey: KEYS.connectInfo });
-  };
-
-  const toggleHidden = async (model: ModelView) => {
-    setError(null);
-    const value: ModelOverride = {
-      hidden: !model.hidden,
-      context_window: model.context_window,
-      max_output_tokens: model.max_output_tokens,
-      tool_call: model.tool_call,
-      vision: model.vision,
-      reasoning: model.reasoning,
-    };
-    try {
-      await api.setModelOverride(model.vendor_id, model.model_id, value);
-      refreshModels();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
   };
 
   const confirmDelete = async () => {
@@ -186,23 +189,25 @@ export function ModelsPage() {
         </Card>
       ) : (
         <Card padded={false} className="overflow-hidden">
-          <div className="hidden border-b border-separator bg-fill px-3 py-2 text-xs font-medium text-label-2 lg:grid lg:grid-cols-[minmax(0,1.35fr)_64px_84px_84px_minmax(0,1.25fr)_96px] lg:gap-x-3">
+          <div className="hidden border-b border-separator bg-fill px-3 py-2 text-xs font-medium text-label-2 lg:grid lg:grid-cols-[minmax(0,1.2fr)_52px_68px_68px_140px_minmax(0,1fr)_84px] lg:gap-x-3">
             <span>{t('models.columnModel')}</span>
             <span>{t('models.columnKind')}</span>
             <span>{t('models.columnContext')}</span>
             <span>{t('models.columnMaxOutput')}</span>
+            <span>{t('models.columnSpeed')}</span>
             <span>{t('models.columnCaps')}</span>
             <span className="text-right">{t('common.actions')}</span>
           </div>
           <div className="divide-y divide-separator">
-            {rows.map((model) => (
+            {rows.map((model) => {
+              const speed = speedByModel.get(`${model.vendor_id}/${model.model_id}`);
+              return (
               <div
                 key={`${model.vendor_id}/${model.model_id}`}
                 data-testid={`model-row-${model.vendor_id}-${model.model_id}`}
                 className={cn(
                   'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-3 py-3 transition-colors duration-150 hover:bg-fill/40',
-                  'lg:grid-cols-[minmax(0,1.35fr)_64px_84px_84px_minmax(0,1.25fr)_96px] lg:gap-y-0',
-                  model.hidden && 'opacity-60',
+                  'lg:grid-cols-[minmax(0,1.2fr)_52px_68px_68px_140px_minmax(0,1fr)_84px] lg:gap-y-0',
                 )}
               >
                 <div className="min-w-0 lg:col-start-1 lg:row-start-1">
@@ -210,22 +215,10 @@ export function ModelsPage() {
                   <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-label-2">
                     <span>{model.vendor_name}</span>
                     {model.manual ? <Badge tone="info">{t('models.manual')}</Badge> : null}
-                    {model.hidden ? <Badge tone="neutral">{t('models.hidden')}</Badge> : null}
                   </div>
                 </div>
 
-                <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 lg:col-start-6 lg:row-start-1">
-                  <Tip content={model.hidden ? t('models.show') : t('models.hide')}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      aria-label={`${model.hidden ? t('models.show') : t('models.hide')} ${model.model_id}（${model.vendor_name}）`}
-                      onClick={() => void toggleHidden(model)}
-                    >
-                      {model.hidden ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
-                    </Button>
-                  </Tip>
+                <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 lg:col-start-7 lg:row-start-1">
                   <Tip content={t('models.editCaps')}>
                     <Button
                       variant="ghost"
@@ -270,12 +263,23 @@ export function ModelsPage() {
                     <span className="text-label-2 lg:hidden">最大输出 </span>
                     <span className="tabular-nums text-label">{formatTokens(model.max_output_tokens)}</span>
                   </div>
-                  <div className="min-w-0 lg:col-start-5 lg:row-start-1">
+                  <div
+                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 lg:col-start-5 lg:row-start-1 lg:flex-col lg:items-start lg:gap-y-0.5"
+                    data-testid={`model-speed-${model.vendor_id}-${model.model_id}`}
+                    title={t('models.speedHint')}
+                  >
+                    <span className="text-label-2 lg:hidden">{t('models.columnSpeed')}：</span>
+                    <span className="tabular-nums text-label">
+                      {t('models.currentSpeed')} {formatTps(speed?.current_tps)}
+                    </span>
+                  </div>
+                  <div className="min-w-0 lg:col-start-6 lg:row-start-1">
                     <CapsCell model={model} />
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </Card>
       )}

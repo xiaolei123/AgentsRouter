@@ -243,6 +243,7 @@ pub fn run() {
             commands::refresh_vendor_models,
             commands::list_models,
             commands::set_model_override,
+            commands::set_vendor_enabled_models,
             commands::add_manual_model,
             commands::remove_model,
             commands::route_overview,
@@ -252,11 +253,13 @@ pub fn run() {
             commands::clear_logs,
             commands::today_usage,
             commands::usage_stats,
+            commands::model_speeds,
             commands::update_model_catalog,
             commands::send_outlet_test,
             commands::data_dir,
             commands::open_data_dir,
             commands::copy_text,
+            commands::read_text,
         ])
         .on_window_event(|window, event| {
             match event {

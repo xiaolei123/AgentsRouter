@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
 import { ConfirmDialog, Dialog, DialogContent, DialogHeader } from './Dialog';
 import { Field } from './Field';
-import { Input } from './Input';
+import { Input, Textarea } from './Input';
 import { Switch } from './Switch';
 import { SimpleSelect } from './Select';
 
@@ -74,6 +74,27 @@ describe('ConfirmDialog', () => {
       </Dialog>,
     );
     expect(screen.getByRole('dialog', { name: '提示' })).toBeInTheDocument();
+  });
+});
+
+describe('Input 与 Textarea', () => {
+  it('默认关闭拼写检查与自动填充，密码字段使用 new-password', () => {
+    render(
+      <>
+        <Input aria-label="名称" />
+        <Input aria-label="密钥" type="password" autoComplete="new-password" />
+        <Textarea aria-label="提示" />
+      </>,
+    );
+    const name = screen.getByLabelText('名称');
+    expect(name).toHaveAttribute('autocomplete', 'off');
+    expect(name).toHaveAttribute('spellcheck', 'false');
+
+    expect(screen.getByLabelText('密钥')).toHaveAttribute('autocomplete', 'new-password');
+
+    const hint = screen.getByLabelText('提示');
+    expect(hint).toHaveAttribute('autocomplete', 'off');
+    expect(hint).toHaveAttribute('spellcheck', 'false');
   });
 });
 

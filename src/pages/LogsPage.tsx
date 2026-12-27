@@ -11,7 +11,16 @@ import { Notice } from '@/components/ui/Notice';
 import { t } from '@/i18n/zh';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatClock, formatDuration, formatNumber, formatTimestamp } from '@/lib/format';
+import {
+  effectiveFirstTokenMs,
+  formatClock,
+  formatDuration,
+  formatNumber,
+  formatPercent,
+  formatSpeed,
+  formatTimestamp,
+  logSpeed,
+} from '@/lib/format';
 import {
   FAILURE_CLASS_LABEL,
   protocolLabel,
@@ -129,7 +138,7 @@ function AttemptItem({
             </span>
           ) : null}
         </div>
-        {attempt.message ? <p className="mt-1.5 break-words text-danger">{attempt.message}</p> : null}
+        {attempt.message ? <p className="mt-1.5 select-text break-words text-danger">{attempt.message}</p> : null}
       </div>
     </li>
   );
@@ -172,6 +181,18 @@ export function LogsPage() {
     return true;
   });
 
+  const usageTotals = useMemo(() => {
+    const rows = usage?.by_vendor ?? [];
+    if (rows.length === 0) return null;
+    return rows.reduce(
+      (acc, row) => ({
+        input: acc.input + row.input_tokens,
+        cacheRead: acc.cacheRead + row.cache_read_tokens,
+      }),
+      { input: 0, cacheRead: 0 },
+    );
+  }, [usage]);
+
   const confirmClear = async () => {
     setClearing(true);
     setError(null);
@@ -181,6 +202,7 @@ export function LogsPage() {
       setClearOpen(false);
       void queryClient.invalidateQueries({ queryKey: KEYS.usage });
       void queryClient.invalidateQueries({ queryKey: KEYS.statsRoot });
+      void queryClient.invalidateQueries({ queryKey: KEYS.modelSpeeds });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -213,6 +235,13 @@ export function LogsPage() {
 
       <Card className="mb-5">
         <CardTitle>{t('logs.usageTitle')}</CardTitle>
+        {usageTotals ? (
+          <p data-testid="usage-hit-rate" className="mt-1 text-xs tabular-nums text-label-2">
+            {t('logs.overallHitRate')} {formatPercent(usageTotals.cacheRead, usageTotals.input)}（
+            {t('logs.colCacheRead')} {formatNumber(usageTotals.cacheRead)} / {t('logs.colInput')}{' '}
+            {formatNumber(usageTotals.input)}）
+          </p>
+        ) : null}
         <div className="mt-3 grid grid-cols-1 gap-5 lg:grid-cols-2 lg:divide-x lg:divide-separator">
           <UsageTable
             title={t('logs.usageByVendor')}
@@ -285,6 +314,11 @@ export function LogsPage() {
           {filtered.map((log) => {
             const key = logKey(log, logs.indexOf(log));
             const isOpen = expanded === key;
+            const firstTokenMs = effectiveFirstTokenMs(log);
+            const speedText =
+              logSpeed(log) !== null && firstTokenMs !== null && log.usage
+                ? formatSpeed(log.usage.output_tokens, log.total_ms - firstTokenMs)
+                : null;
             const resultBadge = log.cancelled ? (
               <Badge tone="warning">{t('logs.cancelled')}</Badge>
             ) : log.ok ? (
@@ -330,9 +364,9 @@ export function LogsPage() {
                   ) : null}
                   <span className="ml-auto tabular-nums text-label-2">
                     {t('logs.total')} {formatDuration(log.total_ms)}
-                    {log.first_byte_ms !== null ? (
+                    {firstTokenMs !== null ? (
                       <span className="ml-2">
-                        {t('logs.firstByte')} {formatDuration(log.first_byte_ms)}
+                        {t('logs.firstByte')} {formatDuration(firstTokenMs)}
                       </span>
                     ) : null}
                   </span>
@@ -383,7 +417,8 @@ export function LogsPage() {
                           {t('logs.colOutput')} {formatNumber(log.usage.output_tokens)}
                         </span>
                         <span className="tabular-nums text-label">
-                          {t('logs.colCacheRead')} {formatNumber(log.usage.cache_read_tokens)}
+                          {t('logs.colCacheRead')} {formatNumber(log.usage.cache_read_tokens)}（
+                          {formatPercent(log.usage.cache_read_tokens, log.usage.input_tokens)}）
                         </span>
                         <span className="tabular-nums text-label">
                           {t('logs.colCacheWrite')} {formatNumber(log.usage.cache_write_tokens)}
@@ -391,11 +426,16 @@ export function LogsPage() {
                         <span className="tabular-nums text-label">
                           {t('logs.colReasoning')} {formatNumber(log.usage.reasoning_tokens)}
                         </span>
+                        {speedText ? (
+                          <span className="tabular-nums text-label" data-testid="log-speed">
+                            {t('logs.speed')} {speedText}
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
 
                     {log.error ? (
-                      <Notice tone="danger">
+                      <Notice tone="danger" className="select-text">
                         <span className="font-semibold">{t('logs.error')}：</span>
                         <span className="break-words">{log.error}</span>
                       </Notice>

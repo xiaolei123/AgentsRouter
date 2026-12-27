@@ -232,6 +232,19 @@ body {
     font: inherit;
     color: inherit;
   }
+
+  /* 桌面外壳默认不可选中界面文字；输入控件与 .select-text 内容保持可选。 */
+  body {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
 }
 
 button:not(:disabled),

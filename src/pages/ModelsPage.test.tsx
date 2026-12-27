@@ -9,7 +9,6 @@ import { ModelsPage } from '@/pages/ModelsPage';
 import { defaultHandlers } from '@/test/fixtures';
 import { renderWithProviders } from '@/test/render';
 import { shell } from '@/test/shellMock';
-import type { ModelOverride } from '@/lib/types';
 
 describe('ModelsPage（10.3）', () => {
   beforeEach(() => {
@@ -21,7 +20,9 @@ describe('ModelsPage（10.3）', () => {
     renderWithProviders(<ModelsPage />);
 
     await screen.findByTestId('model-row-v_a-shared');
-    expect(screen.getByText('共 4 个模型')).toBeInTheDocument();
+    // 模型页只显示启用的模型：隐藏的非对话模型不展示。
+    expect(screen.getByText('共 3 个模型')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-row-v_a-text-embedding-3-small')).not.toBeInTheDocument();
 
     const rowA = screen.getByTestId('model-row-v_a-shared');
     expect(within(rowA).getByText('128K')).toBeInTheDocument();
@@ -29,59 +30,52 @@ describe('ModelsPage（10.3）', () => {
     expect(within(rowA).getByText('工具调用：支持')).toBeInTheDocument();
     expect(within(rowA).getByText('图片输入：不支持')).toBeInTheDocument();
     expect(within(rowA).getByText('推理：未知')).toBeInTheDocument();
+    // 模型列表只展示当前实时速度（历史平均在统计页查看）。
+    const speedA = within(rowA).getByTestId('model-speed-v_a-shared');
+    expect(speedA).toHaveTextContent('当前 192.3 tokens/s');
+    expect(speedA).not.toHaveTextContent('平均');
+    const rowBShared = screen.getByTestId('model-row-v_b-shared');
+    expect(within(rowBShared).getByTestId('model-speed-v_b-shared')).toHaveTextContent(
+      '当前 120.0 tokens/s',
+    );
 
     const manualRow = screen.getByTestId('model-row-v_b-my-model');
     expect(within(manualRow).getByText('手动')).toBeInTheDocument();
 
     // 按厂商筛选。
     await user.selectOptions(screen.getByLabelText('厂商筛选'), 'v_a');
-    expect(screen.getByText('共 2 个模型')).toBeInTheDocument();
+    expect(screen.getByText('共 1 个模型')).toBeInTheDocument();
     expect(screen.getByTestId('model-row-v_a-shared')).toBeInTheDocument();
     expect(screen.queryByTestId('model-row-v_b-shared')).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('厂商筛选'), 'all');
 
-    // 按类型筛选。
+    // 按类型筛选：未启用非对话模型时“其他”为空。
     await user.click(screen.getByRole('button', { name: '其他（非对话）' }));
-    expect(screen.getByText('共 1 个模型')).toBeInTheDocument();
-    expect(screen.getByTestId('model-row-v_a-text-embedding-3-small')).toBeInTheDocument();
-    expect(within(screen.getByTestId('model-row-v_a-text-embedding-3-small')).getByText('已隐藏')).toBeInTheDocument();
+    expect(screen.getByText('没有符合条件的模型。')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '对话' }));
     expect(screen.getByText('共 3 个模型')).toBeInTheDocument();
     expect(screen.queryByTestId('model-row-v_a-text-embedding-3-small')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '全部' }));
-    expect(screen.getByText('共 4 个模型')).toBeInTheDocument();
+    expect(screen.getByText('共 3 个模型')).toBeInTheDocument();
   });
 
-  it('隐藏与显示模型调用 set_model_override 并保留能力值', async () => {
-    const user = userEvent.setup();
+  it('已隐藏（未勾选）的模型不出现在模型页', async () => {
     renderWithProviders(<ModelsPage />);
-    const rowA = await screen.findByTestId('model-row-v_a-shared');
+    await screen.findByTestId('model-row-v_a-shared');
+    expect(screen.getByText('共 3 个模型')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-row-v_a-text-embedding-3-small')).not.toBeInTheDocument();
+    // 模型页不再提供单行隐藏/显示按钮，启用模型在厂商编辑页配置。
+    expect(screen.queryByRole('button', { name: /隐藏 shared/ })).not.toBeInTheDocument();
+  });
 
-    await user.click(within(rowA).getByRole('button', { name: '隐藏 shared（厂商甲）' }));
-    await waitFor(() => expect(shell.callsOf('set_model_override')).toHaveLength(1));
-    expect(shell.callsOf('set_model_override')[0]).toEqual({
-      vendorId: 'v_a',
-      modelId: 'shared',
-      value: {
-        hidden: true,
-        context_window: 128000,
-        max_output_tokens: 8192,
-        tool_call: true,
-        vision: false,
-        reasoning: null,
-      },
-    });
-
-    const hiddenRow = screen.getByTestId('model-row-v_a-text-embedding-3-small');
-    await user.click(
-      within(hiddenRow).getByRole('button', { name: '显示 text-embedding-3-small（厂商甲）' }),
-    );
-    await waitFor(() => expect(shell.callsOf('set_model_override')).toHaveLength(2));
-    const value = shell.callsOf('set_model_override')[1]?.value as ModelOverride;
-    expect(value.hidden).toBe(false);
+  it('没有实时速度记录的模型显示 —', async () => {
+    shell.set('model_speeds', () => []);
+    renderWithProviders(<ModelsPage />);
+    const row = await screen.findByTestId('model-row-v_a-shared');
+    expect(within(row).getByTestId('model-speed-v_a-shared')).toHaveTextContent('当前 —');
   });
 
   it('手动添加模型：校验必填，提交厂商与模型 id', async () => {

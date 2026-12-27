@@ -18,7 +18,7 @@ use crate::config::{
 use crate::protocol::Protocol;
 
 /// 当前程序支持的数据库版本。
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// 存储错误。
 #[derive(Debug, thiserror::Error)]
@@ -132,8 +132,13 @@ CREATE TABLE settings (
 );
 "#;
 
+/// 第二版：请求日志新增真实首字（首个实质内容）时间。
+const MIGRATION_2: &str = r#"
+ALTER TABLE request_logs ADD COLUMN first_token_ms INTEGER;
+"#;
+
 /// 内置迁移：下标 `i` 把版本从 `i` 升到 `i + 1`。
-const MIGRATIONS: &[&str] = &[MIGRATION_1];
+const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
 
 /// 一个厂商条目下的模型。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,8 +200,10 @@ pub struct RequestLogRow {
     pub stream: bool,
     /// 客户端是否中途断开。
     pub cancelled: bool,
-    /// 首字节耗时（毫秒）。
+    /// 首字节（响应头）耗时（毫秒）。
     pub first_byte_ms: Option<i64>,
+    /// 首个实质内容到达耗时（毫秒）。
+    pub first_token_ms: Option<i64>,
     /// 总耗时（毫秒）。
     pub total_ms: Option<i64>,
     /// 用量 JSON。
@@ -667,8 +674,8 @@ impl Store {
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO request_logs (ts, protocol, public_model, vendor_id, upstream_model, status, ok, stream,
-                                           cancelled, first_byte_ms, total_ms, usage, losses, attempts, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                           cancelled, first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             )?;
             for row in rows {
                 stmt.execute(params![
@@ -682,6 +689,7 @@ impl Store {
                     row.stream as i64,
                     row.cancelled as i64,
                     row.first_byte_ms,
+                    row.first_token_ms,
                     row.total_ms,
                     row.usage,
                     row.losses,
@@ -699,7 +707,7 @@ impl Store {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, ts, protocol, public_model, vendor_id, upstream_model, status, ok, stream, cancelled,
-                    first_byte_ms, total_ms, usage, losses, attempts, error
+                    first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error
              FROM request_logs ORDER BY id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |row| {
@@ -715,11 +723,12 @@ impl Store {
                 stream: row.get::<_, i64>(8)? != 0,
                 cancelled: row.get::<_, i64>(9)? != 0,
                 first_byte_ms: row.get(10)?,
-                total_ms: row.get(11)?,
-                usage: row.get(12)?,
-                losses: row.get(13)?,
-                attempts: row.get(14)?,
-                error: row.get(15)?,
+                first_token_ms: row.get(11)?,
+                total_ms: row.get(12)?,
+                usage: row.get(13)?,
+                losses: row.get(14)?,
+                attempts: row.get(15)?,
+                error: row.get(16)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1125,6 +1134,7 @@ mod tests {
             stream: true,
             cancelled: false,
             first_byte_ms: Some(123),
+            first_token_ms: Some(150),
             total_ms: Some(456),
             usage: Some("{\"input_tokens\":10}".to_owned()),
             losses: Some("[\"停止序列\"]".to_owned()),
@@ -1149,6 +1159,7 @@ mod tests {
         assert!(logs[0].ok);
         assert!(!logs[1].ok);
         assert_eq!(logs[1].attempts, "[{\"vendor_id\":\"v1\",\"outcome\":\"ok\"}]");
+        assert_eq!(logs[0].first_token_ms, Some(150), "首字时间往返");
         assert!(logs[0].id.is_some());
 
         // 只保留最新 2 条。
@@ -1177,6 +1188,7 @@ mod tests {
             stream: false,
             cancelled: false,
             first_byte_ms: Some(10),
+            first_token_ms: None,
             total_ms: Some(20),
             usage: usage.map(str::to_owned),
             losses: None,
@@ -1307,6 +1319,46 @@ mod tests {
         let summary = store.aggregate_usage(day, day + 86_400).unwrap();
         assert!(summary.by_vendor.is_empty());
         assert!(summary.by_model.is_empty());
+    }
+
+    #[test]
+    fn migrating_from_v1_keeps_old_logs_and_adds_null_first_token_ms() {
+        let dir =
+            std::env::temp_dir().join(format!("ar-store-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("legacy.db");
+        {
+            // 模拟只执行过第一版迁移的旧数据库。
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATION_1).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute(
+                "INSERT INTO request_logs (ts, protocol, public_model, status, ok, stream, cancelled,
+                                           first_byte_ms, total_ms, usage, losses, attempts, error)
+                 VALUES (100, 'messages', 'legacy', 200, 1, 1, 0, 42, 200, NULL, '[]', '[]', NULL)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let logs = store.list_request_logs(10).unwrap();
+        assert_eq!(logs.len(), 1, "旧日志保留");
+        assert_eq!(logs[0].public_model, "legacy");
+        assert_eq!(logs[0].first_byte_ms, Some(42));
+        assert_eq!(logs[0].first_token_ms, None, "旧日志没有首字时间");
+
+        let mut row = sample_log(200, true);
+        row.first_token_ms = Some(321);
+        store.insert_request_logs(&[row]).unwrap();
+        let logs = store.list_request_logs(10).unwrap();
+        assert_eq!(logs[0].first_token_ms, Some(321), "升级后可写入首字时间");
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

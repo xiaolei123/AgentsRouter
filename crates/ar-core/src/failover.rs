@@ -33,6 +33,7 @@ use crate::classify::{self, Classification, ErrorSignal};
 use crate::failure::FailureClass;
 use crate::health::{Admission, Health, LastFailure};
 use crate::ir::{Loss, Usage};
+use crate::live::{LiveGuard, LiveHandle, LiveRegistry};
 use crate::logs::{AttemptLog, LogSink, RequestLog};
 use crate::model_catalog::CatalogState;
 use crate::protocol::common::{now_secs, UpstreamContext, WriterSettings};
@@ -284,6 +285,7 @@ pub struct Engine {
     heartbeat: Duration,
     catalog: Arc<CatalogState>,
     logs: Option<Arc<dyn LogSink>>,
+    live: Option<Arc<LiveRegistry>>,
 }
 
 impl Engine {
@@ -305,6 +307,7 @@ impl Engine {
             heartbeat: HEARTBEAT_INTERVAL,
             catalog: Arc::new(CatalogState::embedded()),
             logs: None,
+            live: None,
         }
     }
 
@@ -329,6 +332,12 @@ impl Engine {
     /// 设置请求日志的去处。
     pub fn with_logs(mut self, sink: Arc<dyn LogSink>) -> Self {
         self.logs = Some(sink);
+        self
+    }
+
+    /// 设置模型实时速度登记表。
+    pub fn with_live(mut self, live: Arc<LiveRegistry>) -> Self {
+        self.live = Some(live);
         self
     }
 
@@ -530,6 +539,7 @@ impl Engine {
             ir.model.clone(),
             ir.stream,
         ));
+        let mut live_guard: Option<LiveGuard> = None;
 
         for target in &attempts {
             // 前面的失败可能已经把后面的目标（例如同一厂商）带进冷却：按探测规则处理。
@@ -558,6 +568,26 @@ impl Engine {
             let current = self.config.snapshot();
             let Some(vendor) = current.vendor(&target.vendor_id).cloned() else {
                 continue;
+            };
+
+            // 流式请求：发往第一个目标前登记，切换目标时更新厂商与上游模型。
+            let live_handle: Option<LiveHandle> = if ir.stream {
+                if live_guard.is_none() {
+                    if let Some(registry) = &self.live {
+                        live_guard = Some(registry.register(
+                            &target.vendor_id,
+                            &target.upstream_model,
+                            Instant::now(),
+                        ));
+                    }
+                }
+                live_guard.as_ref().map(|live| {
+                    let handle = live.handle();
+                    handle.update_target(&target.vendor_id, &target.upstream_model);
+                    handle
+                })
+            } else {
+                None
             };
 
             // 构造上游请求体；用过的被拒参数先去掉。
@@ -615,6 +645,8 @@ impl Engine {
                         target,
                         &attempt_body,
                         &current,
+                        request_started,
+                        live_handle.clone(),
                         report_tx,
                     )
                     .await;
@@ -648,32 +680,43 @@ impl Engine {
                             "上游服务成功"
                         );
                         if matches!(outcome, Outcome::Stream { .. }) {
-                            // 流式：日志在流结束后由后台任务记录（含最终用量、取消与否）。
-                            if let Some(ctx) = guard.disarm() {
-                                let target = target.clone();
-                                let traces = all_traces.clone();
-                                let labels: Vec<String> = losses.iter().map(Loss::label).collect();
-                                tokio::spawn(async move {
-                                    if let Ok(report) = report_rx.await {
-                                        let usage = if report.usage.is_empty() {
-                                            None
-                                        } else {
-                                            Some(report.usage)
-                                        };
+                            // 流式：日志与当前速度收尾都在流结束后由后台任务完成。
+                            let ctx = guard.disarm();
+                            let live = live_guard.take();
+                            let target = target.clone();
+                            let traces = all_traces.clone();
+                            let labels: Vec<String> = losses.iter().map(Loss::label).collect();
+                            tokio::spawn(async move {
+                                if let Ok(report) = report_rx.await {
+                                    let usage = if report.usage.is_empty() {
+                                        None
+                                    } else {
+                                        Some(report.usage)
+                                    };
+                                    if report.ok && report.error.is_none() {
+                                        if let Some(live) = &live {
+                                            live.complete(
+                                                report.usage.output_tokens,
+                                                Instant::now(),
+                                            );
+                                        }
+                                    }
+                                    if let Some(ctx) = ctx {
                                         ctx.record_final_labels(
                                             200,
                                             report.ok,
                                             report.cancelled,
                                             Some(&target),
                                             Some(first_byte_ms),
+                                            report.first_token_ms,
                                             usage,
                                             labels,
                                             &traces,
                                             report.error.as_deref(),
                                         );
                                     }
-                                });
-                            }
+                                }
+                            });
                         } else {
                             guard.finish(
                                 200,
@@ -852,6 +895,8 @@ impl Engine {
         target: &Target,
         body: &Value,
         snapshot: &ConfigSnapshot,
+        request_started: Instant,
+        live: Option<LiveHandle>,
         report: oneshot::Sender<PumpReport>,
     ) -> AttemptResult {
         let started = Instant::now();
@@ -931,6 +976,8 @@ impl Engine {
                 snapshot,
                 response,
                 headers_ms,
+                request_started,
+                live,
                 report,
             )
             .await
@@ -1030,6 +1077,8 @@ impl Engine {
         snapshot: &ConfigSnapshot,
         response: transport::TransportResponse,
         headers_ms: u64,
+        request_started: Instant,
+        live: Option<LiveHandle>,
         report: oneshot::Sender<PumpReport>,
     ) -> AttemptResult {
         let _ = snapshot;
@@ -1107,7 +1156,20 @@ impl Engine {
             }
             frames.extend(encoder.finish());
             let (_tx, rx) = mpsc::channel(1);
-            let _ = report.send(PumpReport { usage, ok: true, cancelled: false, error: None });
+            let now = Instant::now();
+            let first_token_ms = request_started.elapsed().as_millis() as u64;
+            let output_chars: u64 = events.iter().map(crate::ir::StreamEvent::output_chars).sum();
+            if let Some(handle) = &live {
+                handle.mark_first_token(now);
+                handle.add_chars(output_chars, now);
+            }
+            let _ = report.send(PumpReport {
+                usage,
+                ok: true,
+                cancelled: false,
+                error: None,
+                first_token_ms: Some(first_token_ms),
+            });
             return AttemptResult::Succeeded {
                 outcome: Outcome::Stream {
                     status: 200,
@@ -1138,6 +1200,8 @@ impl Engine {
         let mut ended = false;
         // 提交之后才出现的失败（断连、错误事件）记在这里，交给日志任务。
         let mut post_error: Option<String> = None;
+        // 首个实质内容帧到达的时间（相对请求开始），与日志 total_ms 同一起点。
+        let mut first_token_ms: Option<u64> = None;
         let mut report = Some(report);
 
         'prime: loop {
@@ -1145,7 +1209,19 @@ impl Engine {
                 None => {
                     ended = true;
                     match tap.finish() {
-                        TapStep::Frames { frames, substantive } => {
+                        TapStep::Frames { frames, substantive, output_chars } => {
+                            let now = Instant::now();
+                            if substantive && first_token_ms.is_none() {
+                                first_token_ms = Some(request_started.elapsed().as_millis() as u64);
+                                if let Some(handle) = &live {
+                                    handle.mark_first_token(now);
+                                }
+                            }
+                            if output_chars > 0 {
+                                if let Some(handle) = &live {
+                                    handle.add_chars(output_chars, now);
+                                }
+                            }
                             let size = byte_len(&frames);
                             if committed {
                                 after_commit.extend(frames);
@@ -1200,7 +1276,20 @@ impl Engine {
                     let mut stop = false;
                     for event in parser.push(&bytes) {
                         match tap.push(&event) {
-                            TapStep::Frames { frames, substantive } => {
+                            TapStep::Frames { frames, substantive, output_chars } => {
+                                let now = Instant::now();
+                                if substantive && first_token_ms.is_none() {
+                                    first_token_ms =
+                                        Some(request_started.elapsed().as_millis() as u64);
+                                    if let Some(handle) = &live {
+                                        handle.mark_first_token(now);
+                                    }
+                                }
+                                if output_chars > 0 {
+                                    if let Some(handle) = &live {
+                                        handle.add_chars(output_chars, now);
+                                    }
+                                }
                                 let size = byte_len(&frames);
                                 if committed {
                                     after_commit.extend(frames);
@@ -1260,8 +1349,18 @@ impl Engine {
         let report = report.take();
         if !ended {
             // 提交后剩下的读取交给后台泵送任务；心跳、用量统计与日志都由它负责。
-            let pump =
-                Pump { body, parser, tap, client_protocol, tx, heartbeat: self.heartbeat, report };
+            let pump = Pump {
+                body,
+                parser,
+                tap,
+                client_protocol,
+                tx,
+                heartbeat: self.heartbeat,
+                request_started,
+                first_token_ms,
+                live,
+                report,
+            };
             tokio::spawn(pump.run());
         } else {
             drop(tx);
@@ -1272,6 +1371,7 @@ impl Engine {
                     ok: post_error.is_none(),
                     cancelled: false,
                     error: post_error,
+                    first_token_ms,
                 });
             }
         }
@@ -1443,6 +1543,8 @@ struct PumpReport {
     ok: bool,
     cancelled: bool,
     error: Option<String>,
+    /// 首个实质内容帧到达的时间（相对请求开始）。
+    first_token_ms: Option<u64>,
 }
 
 /// 一次请求写日志需要的上下文。
@@ -1476,6 +1578,7 @@ impl LogContext {
         cancelled: bool,
         target: Option<&Target>,
         first_byte_ms: Option<u64>,
+        first_token_ms: Option<u64>,
         usage: Option<Usage>,
         loss_labels: Vec<String>,
         traces: &[AttemptTrace],
@@ -1512,6 +1615,7 @@ impl LogContext {
             vendor_id: target.map(|target| target.vendor_id.clone()),
             upstream_model: target.map(|target| target.upstream_model.clone()),
             first_byte_ms,
+            first_token_ms,
             total_ms: self.started.elapsed().as_millis() as u64,
             usage: usage.filter(|usage| !usage.is_empty()),
             losses: loss_labels,
@@ -1528,6 +1632,7 @@ impl LogContext {
         cancelled: bool,
         target: Option<&Target>,
         first_byte_ms: Option<u64>,
+        first_token_ms: Option<u64>,
         usage: Option<Usage>,
         loss_labels: Vec<String>,
         traces: &[AttemptTrace],
@@ -1542,6 +1647,7 @@ impl LogContext {
             cancelled,
             target,
             first_byte_ms,
+            first_token_ms,
             usage,
             loss_labels,
             traces,
@@ -1571,6 +1677,7 @@ impl LogContext {
             cancelled,
             target,
             first_byte_ms,
+            None,
             usage,
             labels,
             traces,
@@ -1785,7 +1892,7 @@ pub fn model_not_found_body(protocol: Protocol, model: &str) -> Vec<u8> {
 // ============================================================
 
 enum TapStep {
-    Frames { frames: Vec<String>, substantive: bool },
+    Frames { frames: Vec<String>, substantive: bool, output_chars: u64 },
     Error(ErrorSignal),
     Empty,
 }
@@ -1837,10 +1944,12 @@ impl StreamTap {
             if let Some(signal) = passthrough_error(*protocol, event) {
                 return TapStep::Error(signal);
             }
+            let mut output_chars = 0u64;
             if let Some(value) = event.json() {
                 if let Some(usage) = usage_from_passthrough(*protocol, &value) {
                     self.usage.absorb(&usage);
                 }
+                output_chars = passthrough_output_chars(*protocol, &value);
             }
             let edited = editor.push(event);
             if edited.is_empty() {
@@ -1848,7 +1957,7 @@ impl StreamTap {
             }
             let substantive = edited.iter().any(|event| passthrough_substantive(*protocol, event));
             let frames = edited.iter().map(SseEvent::render).collect();
-            return TapStep::Frames { frames, substantive };
+            return TapStep::Frames { frames, substantive, output_chars };
         }
         let Some((decoder, encoder)) = &mut self.convert else {
             return TapStep::Empty;
@@ -1859,6 +1968,8 @@ impl StreamTap {
                     return TapStep::Empty;
                 }
                 let substantive = events.iter().any(crate::ir::StreamEvent::is_substantive);
+                let output_chars =
+                    events.iter().map(crate::ir::StreamEvent::output_chars).sum::<u64>();
                 let mut frames = Vec::new();
                 for event in &events {
                     if let crate::ir::StreamEvent::Usage(usage) = event {
@@ -1866,7 +1977,7 @@ impl StreamTap {
                     }
                     frames.extend(encoder.push(event));
                 }
-                TapStep::Frames { frames, substantive }
+                TapStep::Frames { frames, substantive, output_chars }
             }
             Err(ReadError::UpstreamStreamError { kind, message, raw }) => {
                 TapStep::Error(ErrorSignal::from_stream(&kind, &message, &raw))
@@ -1893,6 +2004,7 @@ impl StreamTap {
             return TapStep::Empty;
         };
         let substantive = events.iter().any(|event| event.is_substantive());
+        let output_chars = events.iter().map(crate::ir::StreamEvent::output_chars).sum::<u64>();
         let mut frames = Vec::new();
         for event in &events {
             if let crate::ir::StreamEvent::Usage(usage) = event {
@@ -1904,7 +2016,63 @@ impl StreamTap {
         if frames.is_empty() && !substantive {
             TapStep::Empty
         } else {
-            TapStep::Frames { frames, substantive }
+            TapStep::Frames { frames, substantive, output_chars }
+        }
+    }
+}
+
+/// 透传事件里输出的增量文本字符数；只统计内容增量，不计协议控制事件与 JSON 结构。
+fn passthrough_output_chars(protocol: Protocol, value: &Value) -> u64 {
+    let text_chars = |value: Option<&Value>| -> u64 {
+        value.and_then(Value::as_str).map(|text| text.chars().count() as u64).unwrap_or(0)
+    };
+    match protocol {
+        Protocol::ChatCompletions => {
+            let Some(choices) = value.get("choices").and_then(Value::as_array) else {
+                return 0;
+            };
+            let mut total = 0u64;
+            for choice in choices {
+                let Some(delta) = choice.get("delta") else {
+                    continue;
+                };
+                for key in ["content", "reasoning_content", "reasoning", "refusal"] {
+                    total += text_chars(delta.get(key));
+                }
+                if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
+                    for call in calls {
+                        total += text_chars(call.pointer("/function/arguments"));
+                    }
+                }
+            }
+            total
+        }
+        Protocol::Responses => {
+            let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
+            match kind {
+                "response.output_text.delta"
+                | "response.reasoning_summary_text.delta"
+                | "response.reasoning_text.delta"
+                | "response.refusal.delta"
+                | "response.function_call_arguments.delta"
+                | "response.custom_tool_call_input.delta" => text_chars(value.get("delta")),
+                _ => 0,
+            }
+        }
+        Protocol::Messages => {
+            let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
+            if kind != "content_block_delta" {
+                return 0;
+            }
+            let Some(delta) = value.get("delta") else {
+                return 0;
+            };
+            match delta.get("type").and_then(Value::as_str).unwrap_or_default() {
+                "text_delta" => text_chars(delta.get("text")),
+                "thinking_delta" => text_chars(delta.get("thinking")),
+                "input_json_delta" => text_chars(delta.get("partial_json")),
+                _ => 0,
+            }
         }
     }
 }
@@ -2091,6 +2259,9 @@ struct Pump {
     client_protocol: Protocol,
     tx: mpsc::Sender<String>,
     heartbeat: Duration,
+    request_started: Instant,
+    first_token_ms: Option<u64>,
+    live: Option<LiveHandle>,
     report: Option<oneshot::Sender<PumpReport>>,
 }
 
@@ -2113,6 +2284,21 @@ impl Pump {
                     match chunk {
                         None => {
                             let step = self.tap.finish();
+                            if let TapStep::Frames { substantive, output_chars, .. } = &step {
+                                let now = Instant::now();
+                                if *substantive && self.first_token_ms.is_none() {
+                                    self.first_token_ms =
+                                        Some(self.request_started.elapsed().as_millis() as u64);
+                                    if let Some(handle) = &self.live {
+                                        handle.mark_first_token(now);
+                                    }
+                                }
+                                if *output_chars > 0 {
+                                    if let Some(handle) = &self.live {
+                                        handle.add_chars(*output_chars, now);
+                                    }
+                                }
+                            }
                             if !Self::forward(&self.tx, step).await {
                                 finish = PumpFinish { ok: false, cancelled: true, error: None };
                             }
@@ -2132,7 +2318,20 @@ impl Pump {
                         Some(Ok(bytes)) => {
                             for event in self.parser.push(&bytes) {
                                 match self.tap.push(&event) {
-                                    TapStep::Frames { frames, .. } => {
+                                    TapStep::Frames { frames, substantive, output_chars } => {
+                                        let now = Instant::now();
+                                        if substantive && self.first_token_ms.is_none() {
+                                            self.first_token_ms =
+                                                Some(self.request_started.elapsed().as_millis() as u64);
+                                            if let Some(handle) = &self.live {
+                                                handle.mark_first_token(now);
+                                            }
+                                        }
+                                        if output_chars > 0 {
+                                            if let Some(handle) = &self.live {
+                                                handle.add_chars(output_chars, now);
+                                            }
+                                        }
                                         for frame in frames {
                                             if self.tx.send(frame).await.is_err() {
                                                 // 接收端（客户端）已断开：记为客户端取消。
@@ -2172,6 +2371,7 @@ impl Pump {
                 ok: finish.ok,
                 cancelled: finish.cancelled,
                 error: finish.error,
+                first_token_ms: self.first_token_ms,
             });
         }
     }

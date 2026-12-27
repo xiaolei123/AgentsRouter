@@ -16,7 +16,13 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className, invalid, ...props }, ref) => (
-    <input ref={ref} className={cn(fieldBase, 'h-8 px-2.5', invalid && invalidClass, className)} {...props} />
+    <input
+      ref={ref}
+      className={cn(fieldBase, 'h-8 px-2.5', invalid && invalidClass, className)}
+      autoComplete="off"
+      spellCheck={false}
+      {...props}
+    />
   ),
 );
 Input.displayName = 'Input';
@@ -30,6 +36,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     <textarea
       ref={ref}
       className={cn(fieldBase, 'min-h-20 px-3 py-2 font-mono leading-relaxed', invalid && invalidClass, className)}
+      autoComplete="off"
+      spellCheck={false}
       {...props}
     />
   ),

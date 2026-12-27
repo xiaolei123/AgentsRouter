@@ -212,6 +212,60 @@ async fn save_vendor_normalizes_fields_and_triggers_discovery_events() {
 }
 
 #[tokio::test]
+async fn enabled_models_control_visibility_and_preserve_capability_overrides() {
+    let mock = MockUpstream::start().await;
+    mock.always(
+        "/a/v1/models",
+        Step::ok(json!({ "data": [{ "id": "shared" }, { "id": "text-embedding-3-small" }] })),
+    );
+    let temp = TempDir::new("enabled-models");
+    let service = start(&temp);
+    service
+        .save_vendor(&draft("v_a", "甲", "key-a", &format!("{}/a", mock.url(""))))
+        .expect("保存厂商");
+    wait_models(&service, "v_a", "shared").await;
+    wait_models(&service, "v_a", "text-embedding-3-small").await;
+
+    // 先给 shared 设置能力覆盖；勾选启用 embedding 后，shared 的能力覆盖保留。
+    service
+        .set_model_override(
+            "v_a",
+            "shared",
+            &ModelOverride { context_window: Some(64_000), ..ModelOverride::default() },
+        )
+        .expect("能力覆盖");
+    service
+        .set_vendor_enabled_models("v_a", &["text-embedding-3-small".to_owned()])
+        .expect("保存启用模型");
+
+    let models = service.list_models();
+    let shared = models.iter().find(|m| m.model_id == "shared").expect("shared");
+    assert!(shared.hidden, "未勾选的 shared 被隐藏");
+    assert_eq!(shared.context_window, Some(64_000), "能力覆盖保留");
+    let embedding =
+        models.iter().find(|m| m.model_id == "text-embedding-3-small").expect("embedding");
+    assert!(!embedding.hidden, "勾选的非对话模型可见");
+
+    // 隐藏的模型不出现在公开路由中。
+    assert!(
+        !service.route_overview().routes.iter().any(|route| route.name == "shared"),
+        "隐藏模型不进入公开路由"
+    );
+
+    // 改回只启用 shared。
+    service.set_vendor_enabled_models("v_a", &["shared".to_owned()]).expect("改回启用");
+    let models = service.list_models();
+    let shared = models.iter().find(|m| m.model_id == "shared").expect("shared");
+    let embedding =
+        models.iter().find(|m| m.model_id == "text-embedding-3-small").expect("embedding");
+    assert!(!shared.hidden);
+    assert!(embedding.hidden);
+
+    let missing = service.set_vendor_enabled_models("wrong", &[]).expect_err("未知厂商应报错");
+    assert_eq!(missing.code, "vendor_not_found");
+}
+
+#[tokio::test]
 async fn vendor_reorder_delete_and_health_recovery() {
     let mock = MockUpstream::start().await;
     mock.always("/a/v1/chat/completions", Step::error(503, "Service unavailable", "server_error"));
@@ -814,6 +868,104 @@ async fn repairs_legacy_double_normalized_preset_endpoints_on_start() {
 }
 
 #[tokio::test]
+async fn model_speeds_and_filtered_stats_follow_streaming_requests() {
+    use support::mock_upstream::SseFrame;
+
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/models", Step::ok(json!({ "data": [{ "id": "shared" }] })));
+    let frames = vec![
+        SseFrame::data(
+            json!({
+                "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "up",
+                "choices": [{ "index": 0, "delta": { "content": "hello" }, "finish_reason": null }]
+            })
+            .to_string(),
+        )
+        .after(Duration::from_millis(80)),
+        SseFrame::data(
+            json!({
+                "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "up",
+                "choices": [{ "index": 0, "delta": { "content": " world" }, "finish_reason": null }]
+            })
+            .to_string(),
+        )
+        .after(Duration::from_millis(120)),
+        SseFrame::data(
+            json!({
+                "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "up",
+                "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }],
+                "usage": { "prompt_tokens": 1000, "completion_tokens": 120, "total_tokens": 1120,
+                           "prompt_tokens_details": { "cached_tokens": 800 } }
+            })
+            .to_string(),
+        ),
+        SseFrame::data("[DONE]"),
+    ];
+    mock.always("/a/v1/chat/completions", Step::Sse { frames, delay: Duration::ZERO });
+
+    let temp = TempDir::new("model-speeds");
+    let service = start(&temp);
+    service
+        .update_settings(Settings { listen_port: free_port(), ..service.get_settings() })
+        .await
+        .expect("端口");
+    service
+        .save_vendor(&draft("v_a", "甲", "sk-vendor-a", &format!("{}/a", mock.url(""))))
+        .expect("保存");
+    wait_models(&service, "v_a", "shared").await;
+    service.start_server().await.expect("启动");
+    assert!(service.model_speeds().is_empty(), "还没有日志时为空");
+
+    let info = service.connect_info();
+    let http = reqwest::Client::builder().no_proxy().build().expect("客户端");
+    let response = http
+        .post(format!("{}/v1/chat/completions", info.base_url))
+        .header("authorization", format!("Bearer {}", info.access_key))
+        .json(&json!({
+            "model": "shared",
+            "messages": [{ "role": "user", "content": "hi" }],
+            "stream": true
+        }))
+        .send()
+        .await
+        .expect("流式请求");
+    assert_eq!(response.status(), 200);
+    let _ = response.bytes().await.expect("读完流");
+
+    let mut speeds = Vec::new();
+    for _ in 0..100 {
+        speeds = service.model_speeds();
+        if !speeds.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(speeds.len(), 1);
+    let entry = &speeds[0];
+    assert_eq!(entry.vendor_id, "v_a");
+    assert_eq!(entry.model_id, "shared");
+    assert!(entry.current_tps > 0.0, "流式请求完成后记录真实速度: {entry:?}");
+
+    // 等请求日志批量落库后再验证筛选统计。
+    for _ in 0..100 {
+        if !service.recent_logs(10).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // 统计筛选：匹配厂商 + 上游模型；不匹配则归零。
+    let matched =
+        service.usage_stats_filtered("today", Some("v_a"), Some("shared")).expect("筛选统计");
+    assert_eq!(matched.requests, 1);
+    assert_eq!(matched.output_tokens, 120);
+    assert_eq!(matched.cache_read_tokens, 800);
+    let none = service.usage_stats_filtered("today", Some("v_b"), Some("shared")).expect("不匹配");
+    assert_eq!(none.requests, 0);
+    service.stop_server().await;
+}
+
+#[tokio::test]
 async fn usage_stats_covers_today_and_seven_day_ranges() {
     let mock = MockUpstream::start().await;
     mock.always("/a/v1/models", Step::ok(json!({ "data": [{ "id": "shared" }] })));
@@ -851,7 +1003,7 @@ async fn usage_stats_covers_today_and_seven_day_ranges() {
     assert_eq!(today.output_tokens, 8);
     assert_eq!(today.timeline.len(), 24);
     assert_eq!(today.timeline.iter().map(|point| point.requests).sum::<i64>(), 2);
-    assert!(today.avg_first_byte_ms.is_some());
+    assert!(today.avg_first_token_ms.is_some());
     assert!(today.avg_total_ms.is_some());
     let vendor_row = today.by_vendor.iter().find(|row| row.key == "v_a").expect("按厂商");
     assert_eq!(vendor_row.requests, 2);

@@ -265,7 +265,7 @@ export function SettingsPage({ focusPortSignal = 0 }: SettingsPageProps) {
 
       <div className="space-y-5">
         {initError ? (
-          <Notice tone="danger" role="alert" data-testid="init-error-notice">
+          <Notice tone="danger" role="alert" data-testid="init-error-notice" className="select-text">
             <p className="font-semibold">
               {t('settings.initError')}：{initError.message}
             </p>
@@ -274,7 +274,7 @@ export function SettingsPage({ focusPortSignal = 0 }: SettingsPageProps) {
         ) : null}
 
         {error ? (
-          <Notice tone="danger" role="alert" data-testid="settings-error">
+          <Notice tone="danger" role="alert" data-testid="settings-error" className="select-text">
             {error}
           </Notice>
         ) : null}
@@ -310,7 +310,7 @@ export function SettingsPage({ focusPortSignal = 0 }: SettingsPageProps) {
                   ) : null}
                 </div>
                 {startupError ? (
-                  <p className="mt-2 text-xs text-danger" data-testid="startup-error-reason">
+                  <p className="mt-2 select-text text-xs text-danger" data-testid="startup-error-reason">
                     启动失败原因：{startupError}
                   </p>
                 ) : null}

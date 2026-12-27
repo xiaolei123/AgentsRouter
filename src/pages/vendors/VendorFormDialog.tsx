@@ -1,25 +1,29 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { NativeSelect } from '@/components/ui/NativeSelect';
-import { SectionTitle } from '@/components/ui/Card';
+import { Badge, SectionTitle } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { t } from '@/i18n/zh';
 import { api } from '@/lib/api';
-import { describeProbe, maskKey, type ProbeSummary } from '@/lib/format';
+import { describeProbe, describeRefresh, maskKey, type ProbeSummary } from '@/lib/format';
 import {
   PROTOCOLS,
   PROTOCOL_HEADER_HINT,
   protocolLabel,
   type Endpoint,
+  type ModelView,
   type Protocol,
   type Quirks,
   type Vendor,
 } from '@/lib/types';
-import { errorMessage } from '@/state/queries';
+import { KEYS, errorMessage, useModelsQuery } from '@/state/queries';
+
+const EMPTY_MODELS: ModelView[] = [];
 
 const REASONING_STYLES: ReadonlyArray<{ value: string; label: string }> = [
   { value: '', label: '协议默认' },
@@ -58,6 +62,7 @@ export interface VendorFormDialogProps {
 
 /** 新增（自定义）或编辑厂商的表单对话框。 */
 export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved }: VendorFormDialogProps) {
+  const queryClient = useQueryClient();
   const [name, setName] = useState(vendor.name);
   const [apiKey, setApiKey] = useState(vendor.api_key);
   const [showKey, setShowKey] = useState(false);
@@ -76,6 +81,17 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ProbeSummary | null>(null);
+  const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set());
+  const [modelsReady, setModelsReady] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshResult, setRefreshResult] = useState<ProbeSummary | null>(null);
+  const seenModelsRef = useRef<Set<string>>(new Set());
+  const modelsQuery = useModelsQuery();
+  const allModels = modelsQuery.data ?? EMPTY_MODELS;
+  const vendorModels = useMemo(
+    () => (editing && vendor.id ? allModels.filter((model) => model.vendor_id === vendor.id) : []),
+    [editing, vendor.id, allModels],
+  );
 
   // 每次打开时重置为传入的草稿。
   useEffect(() => {
@@ -96,7 +112,75 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
     setTestResult(null);
     setBusy(false);
     setTesting(false);
+    setSelectedModels(new Set());
+    setModelsReady(false);
+    setRefreshing(false);
+    setRefreshResult(null);
+    seenModelsRef.current = new Set();
   }, [open, vendor]);
+
+  // 模型列表加载完成后，按当前可见状态初始化勾选集合（只初始化一次）。
+  useEffect(() => {
+    if (!open || !editing || modelsReady || modelsQuery.data === undefined) return;
+    const visible = vendorModels.filter((model) => !model.hidden).map((model) => model.model_id);
+    setSelectedModels(new Set(visible));
+    seenModelsRef.current = new Set(vendorModels.map((model) => model.model_id));
+    setModelsReady(true);
+  }, [open, editing, modelsReady, modelsQuery.data, vendorModels]);
+
+  // 刷新模型后新增的模型：按默认可见状态补进勾选集合，并清理已消失的模型。
+  useEffect(() => {
+    if (!open || !editing || !modelsReady) return;
+    const known = seenModelsRef.current;
+    const currentIds = new Set(vendorModels.map((model) => model.model_id));
+    const newlyVisible: string[] = [];
+    let changed = false;
+    for (const model of vendorModels) {
+      if (!known.has(model.model_id)) {
+        known.add(model.model_id);
+        changed = true;
+        if (!model.hidden) newlyVisible.push(model.model_id);
+      }
+    }
+    for (const id of [...known]) {
+      if (!currentIds.has(id)) {
+        known.delete(id);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    setSelectedModels((previous) => {
+      const next = new Set([...previous].filter((id) => currentIds.has(id)));
+      for (const id of newlyVisible) next.add(id);
+      return next;
+    });
+  }, [open, editing, modelsReady, vendorModels]);
+
+  const handleRefreshModels = async () => {
+    if (!vendor.id) return;
+    setRefreshing(true);
+    setRefreshResult(null);
+    try {
+      const outcome = await api.refreshVendorModels(vendor.id);
+      setRefreshResult(describeRefresh(outcome));
+      void queryClient.invalidateQueries({ queryKey: KEYS.models });
+      void queryClient.invalidateQueries({ queryKey: KEYS.routes });
+      void queryClient.invalidateQueries({ queryKey: KEYS.connectInfo });
+    } catch (err) {
+      setRefreshResult({ tone: 'danger', text: errorMessage(err) });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const toggleModel = (modelId: string, checked: boolean) => {
+    setSelectedModels((current) => {
+      const next = new Set(current);
+      if (checked) next.add(modelId);
+      else next.delete(modelId);
+      return next;
+    });
+  };
 
   const buildDraft = (): Vendor | null => {
     const trimmedName = name.trim();
@@ -154,6 +238,10 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
     setBusy(true);
     try {
       const saved = await api.saveVendor(draft);
+      // 编辑已有厂商且模型列表已加载时，一并保存勾选启用的模型。
+      if (editing && vendor.id && modelsReady) {
+        await api.setVendorEnabledModels(vendor.id, Array.from(selectedModels));
+      }
       onSaved(saved);
       onOpenChange(false);
     } catch (err) {
@@ -234,7 +322,7 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
                   id="vendor-key"
                   type={showKey ? 'text' : 'password'}
                   value={apiKey}
-                  autoComplete="off"
+                  autoComplete="new-password"
                   spellCheck={false}
                   onChange={(event) => setApiKey(event.target.value)}
                   placeholder="粘贴厂商提供的 API Key"
@@ -393,13 +481,120 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
             </div>
           </details>
 
+          {editing ? (
+            <section className="space-y-3 border-t border-separator pt-4" data-testid="vendor-models-section">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SectionTitle as="h3" className="mb-0">
+                  {t('vendors.enabledModels')}
+                </SectionTitle>
+                <div className="flex items-center gap-2">
+                  {modelsReady && vendorModels.length > 0 ? (
+                    <span className="text-xs tabular-nums text-label-2">
+                      {t('vendors.enabledModelsCount', {
+                        selected: selectedModels.size,
+                        total: vendorModels.length,
+                      })}
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={refreshing}
+                    onClick={() => void handleRefreshModels()}
+                  >
+                    <RefreshCw aria-hidden />
+                    {refreshing ? t('vendors.refreshingModels') : t('vendors.refreshModels')}
+                  </Button>
+                </div>
+              </div>
+              <p className="text-xs leading-relaxed text-label-2">{t('vendors.enabledModelsHint')}</p>
+              {refreshResult ? (
+                <Notice tone={refreshResult.tone} role="status">
+                  {refreshResult.text}
+                </Notice>
+              ) : null}
+              {modelsQuery.isLoading || !modelsReady ? (
+                <p className="text-xs text-label-2">{t('common.loading')}</p>
+              ) : vendorModels.length === 0 ? (
+                <Notice tone="info">{t('vendors.enabledModelsEmpty')}</Notice>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        setSelectedModels(new Set(vendorModels.map((model) => model.model_id)))
+                      }
+                    >
+                      {t('vendors.selectAllModels')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedModels(new Set())}
+                    >
+                      {t('vendors.clearAllModels')}
+                    </Button>
+                  </div>
+                  <div
+                    className="max-h-64 overflow-y-auto rounded-[10px] border border-separator bg-fill p-2"
+                    data-testid="vendor-models-list"
+                  >
+                    <div
+                      className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3"
+                      data-testid="vendor-models-grid"
+                    >
+                      {vendorModels.map((model) => {
+                        const checked = selectedModels.has(model.model_id);
+                        return (
+                          <label
+                            key={model.model_id}
+                            title={model.model_id}
+                            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-[8px] border border-separator bg-panel px-2 py-1.5 text-xs text-label transition-colors duration-150 hover:bg-fill/60"
+                          >
+                            <input
+                              type="checkbox"
+                              className="size-4 shrink-0 rounded-[4px] accent-[var(--ar-accent)]"
+                              checked={checked}
+                              onChange={(event) =>
+                                toggleModel(model.model_id, event.target.checked)
+                              }
+                              data-testid={`vendor-model-${model.model_id}`}
+                            />
+                            <span className="min-w-0 flex-1 truncate font-mono">
+                              {model.model_id}
+                            </span>
+                            {!model.is_chat ? (
+                              <Badge tone="neutral" className="shrink-0">
+                                {t('models.other')}
+                              </Badge>
+                            ) : null}
+                            {model.manual ? (
+                              <Badge tone="info" className="shrink-0">
+                                {t('models.manual')}
+                              </Badge>
+                            ) : null}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          ) : null}
+
           {testResult ? (
-            <Notice tone={testResult.tone} role="status">
+            <Notice tone={testResult.tone} role="status" className="select-text">
               {testResult.text}
             </Notice>
           ) : null}
           {error ? (
-            <Notice tone="danger" role="alert">
+            <Notice tone="danger" role="alert" className="select-text">
               {error}
             </Notice>
           ) : null}

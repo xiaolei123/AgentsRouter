@@ -25,9 +25,12 @@ describe('ConnectPage（10.6）', () => {
     renderWithProviders(<ConnectPage />);
 
     expect(await screen.findByTestId('addr-no-v1')).toHaveTextContent('http://127.0.0.1:7788');
+    expect(screen.getByTestId('addr-no-v1')).toHaveClass('select-text');
     expect(screen.getByTestId('addr-v1')).toHaveTextContent('http://127.0.0.1:7788/v1');
+    expect(screen.getByTestId('addr-v1')).toHaveClass('select-text');
     const keyValue = screen.getByTestId('access-key-value');
     expect(keyValue).toHaveTextContent('••••cdef');
+    expect(keyValue).toHaveClass('select-text');
     expect(keyValue).not.toHaveTextContent(connectInfoFixture.access_key);
 
     await user.click(screen.getByRole('button', { name: '复制地址（不带 /v1）' }));
@@ -57,6 +60,7 @@ describe('ConnectPage（10.6）', () => {
     await screen.findByTestId('guide-codex');
 
     const codex = screen.getByTestId('guide-codex');
+    expect(codex).toHaveClass('select-text');
     expect(within(codex).getByText('Responses')).toBeInTheDocument();
     expect(within(codex).getAllByText(/http:\/\/127\.0\.0\.1:7788\/v1/).length).toBeGreaterThan(0);
     expect(codex).toHaveTextContent(connectInfoFixture.access_key);
@@ -117,6 +121,7 @@ describe('ConnectPage（10.6）', () => {
     expect(codex).toHaveTextContent('可填任意非空内容');
     const modelList = screen.getByRole('list', { name: '可用模型名' });
     expect(within(modelList).getByText('m')).toBeInTheDocument();
+    expect(within(modelList).getByText('m')).toHaveClass('select-text');
     expect(within(modelList).getByText('coding')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '复制模型名 m' }));
@@ -134,6 +139,7 @@ describe('ConnectPage（10.6）', () => {
 
     await user.click(screen.getByRole('button', { name: '发送测试' }));
     const result = await screen.findByTestId('outlet-test-result');
+    expect(result).toHaveClass('select-text');
     expect(within(result).getByText('成功')).toBeInTheDocument();
     expect(result).toHaveTextContent('厂商甲（v_a/shared）');
     expect(result).toHaveTextContent('耗时 456 ms');

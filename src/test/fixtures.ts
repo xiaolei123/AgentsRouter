@@ -2,6 +2,7 @@
 import type {
   ConnectInfo,
   HealthIssue,
+  ModelSpeedView,
   ModelView,
   OutletTestResult,
   Preset,
@@ -210,6 +211,7 @@ export const logsFixture: RequestLog[] = [
     vendor_id: 'v_b',
     upstream_model: 'shared',
     first_byte_ms: 320,
+    first_token_ms: 400,
     total_ms: 2100,
     usage: {
       input_tokens: 120,
@@ -257,6 +259,7 @@ export const logsFixture: RequestLog[] = [
     vendor_id: null,
     upstream_model: null,
     first_byte_ms: null,
+    first_token_ms: null,
     total_ms: 5,
     usage: null,
     losses: [],
@@ -345,6 +348,7 @@ function point(label: string, bucketStart: number, partial: Partial<StatsSummary
     cache_read_tokens: 0,
     cache_write_tokens: 0,
     reasoning_tokens: 0,
+    decode_ms: 0,
     ...partial,
   };
 }
@@ -365,7 +369,8 @@ export const statsFixtureToday: StatsSummary = {
   cache_read_tokens: 120,
   cache_write_tokens: 0,
   reasoning_tokens: 40,
-  avg_first_byte_ms: 220,
+  decode_ms: 2500,
+  avg_first_token_ms: 220,
   avg_total_ms: 980,
   timeline: Array.from({ length: 24 }, (_, hour) => {
     if (hour === 10) {
@@ -376,6 +381,7 @@ export const statsFixtureToday: StatsSummary = {
         output_tokens: 200,
         cache_read_tokens: 120,
         reasoning_tokens: 40,
+        decode_ms: 2000,
       });
     }
     if (hour === 11) {
@@ -386,6 +392,7 @@ export const statsFixtureToday: StatsSummary = {
         failovers: 1,
         input_tokens: 400,
         output_tokens: 140,
+        decode_ms: 500,
       });
     }
     return point(`${String(hour).padStart(2, '0')}:00`, todayStart + hour * 3600);
@@ -402,6 +409,7 @@ export const statsFixtureToday: StatsSummary = {
       cache_read_tokens: 120,
       cache_write_tokens: 0,
       reasoning_tokens: 40,
+      decode_ms: 2000,
     },
     {
       key: 'v_b',
@@ -414,6 +422,7 @@ export const statsFixtureToday: StatsSummary = {
       cache_read_tokens: 0,
       cache_write_tokens: 0,
       reasoning_tokens: 0,
+      decode_ms: 500,
     },
   ],
   by_model: [
@@ -428,6 +437,7 @@ export const statsFixtureToday: StatsSummary = {
       cache_read_tokens: 120,
       cache_write_tokens: 0,
       reasoning_tokens: 40,
+      decode_ms: 2250,
     },
     {
       key: 'coding',
@@ -440,6 +450,7 @@ export const statsFixtureToday: StatsSummary = {
       cache_read_tokens: 0,
       cache_write_tokens: 0,
       reasoning_tokens: 0,
+      decode_ms: 250,
     },
   ],
   by_protocol: [
@@ -465,14 +476,15 @@ export const statsFixture7d: StatsSummary = {
   output_tokens: 640,
   cache_read_tokens: 200,
   reasoning_tokens: 70,
-  avg_first_byte_ms: 240,
+  decode_ms: 5000,
+  avg_first_token_ms: 240,
   avg_total_ms: 1020,
   timeline: [
-    point('12-20', todayStart - 6 * 86_400, { requests: 1, ok: 1, input_tokens: 200, output_tokens: 50 }),
+    point('12-20', todayStart - 6 * 86_400, { requests: 1, ok: 1, input_tokens: 200, output_tokens: 50, decode_ms: 500 }),
     point('12-21', todayStart - 5 * 86_400),
-    point('12-22', todayStart - 4 * 86_400, { requests: 2, ok: 2, input_tokens: 400, output_tokens: 100 }),
+    point('12-22', todayStart - 4 * 86_400, { requests: 2, ok: 2, input_tokens: 400, output_tokens: 100, decode_ms: 1000 }),
     point('12-23', todayStart - 3 * 86_400),
-    point('12-24', todayStart - 2 * 86_400, { requests: 1, ok: 1, input_tokens: 200, output_tokens: 50 }),
+    point('12-24', todayStart - 2 * 86_400, { requests: 1, ok: 1, input_tokens: 200, output_tokens: 50, decode_ms: 500 }),
     point('12-25', todayStart - 86_400),
     point(
       '12-26',
@@ -486,16 +498,17 @@ export const statsFixture7d: StatsSummary = {
         output_tokens: 440,
         cache_read_tokens: 200,
         reasoning_tokens: 70,
+        decode_ms: 3000,
       },
     ),
   ],
   by_vendor: [
-    { ...statsFixtureToday.by_vendor[0]!, requests: 6, ok: 6 },
-    { ...statsFixtureToday.by_vendor[1]!, requests: 3, ok: 2, failed: 1 },
+    { ...statsFixtureToday.by_vendor[0]!, requests: 6, ok: 6, decode_ms: 4000 },
+    { ...statsFixtureToday.by_vendor[1]!, requests: 3, ok: 2, failed: 1, decode_ms: 1000 },
   ],
   by_model: [
-    { ...statsFixtureToday.by_model[0]!, requests: 6, ok: 5, failed: 1 },
-    { ...statsFixtureToday.by_model[1]!, requests: 3, ok: 3 },
+    { ...statsFixtureToday.by_model[0]!, requests: 6, ok: 5, failed: 1, decode_ms: 4500 },
+    { ...statsFixtureToday.by_model[1]!, requests: 3, ok: 3, decode_ms: 500 },
   ],
   by_protocol: [
     { protocol: 'chat_completions', requests: 6, tokens: 1800 },
@@ -518,7 +531,8 @@ export const emptyStatsFixture: StatsSummary = (() => {
     cache_read_tokens: 0,
     cache_write_tokens: 0,
     reasoning_tokens: 0,
-    avg_first_byte_ms: null,
+    decode_ms: 0,
+    avg_first_token_ms: null,
     avg_total_ms: null,
     timeline: base.timeline.map((row) => point(row.label, row.bucket_start)),
     by_vendor: [],
@@ -527,6 +541,12 @@ export const emptyStatsFixture: StatsSummary = (() => {
     failures: [],
   };
 })();
+
+export const modelSpeedsFixture: ModelSpeedView[] = [
+  { vendor_id: 'v_a', model_id: 'shared', current_tps: 192.3 },
+  { vendor_id: 'v_b', model_id: 'shared', current_tps: 120 },
+  { vendor_id: 'v_b', model_id: 'my-model', current_tps: 250 },
+];
 
 /** 所有命令的默认模拟实现；测试可以按需覆盖。 */
 export function defaultHandlers(overrides: CommandHandlers = {}): CommandHandlers {
@@ -557,6 +577,7 @@ export function defaultHandlers(overrides: CommandHandlers = {}): CommandHandler
     refresh_vendor_models: () => ({ Updated: { fetched: 3, skipped: 0 } }),
     list_models: () => modelsFixture,
     set_model_override: () => null,
+    set_vendor_enabled_models: () => null,
     add_manual_model: () => null,
     remove_model: () => null,
     route_overview: () => routeOverviewFixture,
@@ -566,11 +587,13 @@ export function defaultHandlers(overrides: CommandHandlers = {}): CommandHandler
     clear_logs: () => null,
     today_usage: () => usageFixture,
     usage_stats: (args) => (args?.range === '7d' ? statsFixture7d : statsFixtureToday),
+    model_speeds: () => modelSpeedsFixture,
     update_model_catalog: () => ({ models: 701, fetched_at: '2026-12-20' }),
     send_outlet_test: () => outletOkFixture,
     data_dir: () => 'C:\\Users\\tester\\AppData\\Roaming\\com.agentsrouter.desktop',
     open_data_dir: () => null,
     copy_text: () => null,
+    read_text: () => '',
     ...overrides,
   };
 }

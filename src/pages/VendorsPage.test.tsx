@@ -168,6 +168,48 @@ describe('VendorsPage（10.2）', () => {
     ]);
   });
 
+  it('编辑厂商时可在底部勾选启用的模型并随保存提交', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<VendorsPage />);
+    const cardA = await screen.findByTestId('vendor-card-v_a');
+
+    await user.click(within(cardA).getByRole('button', { name: '编辑' }));
+    const dialog = await screen.findByRole('dialog');
+    const list = await within(dialog).findByTestId('vendor-models-list');
+    expect(within(dialog).getByText('已选 1 / 2')).toBeInTheDocument();
+    const grid = within(dialog).getByTestId('vendor-models-grid');
+    expect(grid.className).toContain('grid-cols-1');
+    expect(grid.className).toContain('sm:grid-cols-2');
+    const shared = within(list).getByTestId('vendor-model-shared') as HTMLInputElement;
+    const embedding = within(list).getByTestId(
+      'vendor-model-text-embedding-3-small',
+    ) as HTMLInputElement;
+    expect(shared).toBeChecked();
+    expect(embedding).not.toBeChecked();
+
+    // 弹窗内可直接刷新模型列表，刷新后保留当前勾选。
+    await user.click(within(dialog).getByRole('button', { name: '刷新模型' }));
+    await waitFor(() =>
+      expect(shell.callsOf('refresh_vendor_models')).toEqual([{ vendorId: 'v_a' }]),
+    );
+    expect(await within(dialog).findByRole('status')).toHaveTextContent('已更新 3 个模型');
+    expect(within(dialog).getByText('已选 1 / 2')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: '清空' }));
+    expect(within(dialog).getByText('已选 0 / 2')).toBeInTheDocument();
+    await user.click(embedding);
+    expect(within(dialog).getByText('已选 1 / 2')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(shell.callsOf('set_vendor_enabled_models')).toEqual([
+        { vendorId: 'v_a', modelIds: ['text-embedding-3-small'] },
+      ]),
+    );
+    expect(shell.callsOf('save_vendor')).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('服务端校验失败时在表单内显示错误', async () => {
     shell.set('save_vendor', () => {
       throw { code: 'invalid', message: '代理地址需要以 http://、https://、socks5:// 或 socks5h:// 开头' };

@@ -468,6 +468,89 @@ async fn client_disconnect_during_stream_logs_cancelled_and_keeps_health() {
 }
 
 #[tokio::test]
+async fn streaming_logs_first_token_time_and_other_cases_leave_it_empty() {
+    // 流式成功：首个实质内容（text_delta）延迟 80ms 才到，首字时间要包含这段等待。
+    let mock = MockUpstream::start().await;
+    let frames = vec![
+        SseFrame::event(
+            "message_start",
+            json!({ "type": "message_start", "message": { "id": "msg_1", "type": "message", "role": "assistant", "model": "upstream-model", "content": [], "usage": { "input_tokens": 3, "output_tokens": 1 } } }).to_string(),
+        ),
+        SseFrame::event(
+            "content_block_start",
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }).to_string(),
+        ),
+        SseFrame::event(
+            "content_block_delta",
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Hello" } }).to_string(),
+        )
+        .after(Duration::from_millis(80)),
+        SseFrame::event(
+            "message_delta",
+            json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn", "stop_sequence": null }, "usage": { "output_tokens": 4 } }).to_string(),
+        ),
+        SseFrame::event("message_stop", json!({ "type": "message_stop" }).to_string()),
+    ];
+    mock.always("/a/v1/messages", Step::Sse { frames, delay: Duration::ZERO });
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let outcome = env
+        .engine()
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("shared", true))
+        .await;
+    match outcome {
+        Outcome::Stream { mut committed, .. } => while committed.receiver.recv().await.is_some() {},
+        _ => panic!("期望流式结果"),
+    }
+    let logs = env.logs().await;
+    assert_eq!(logs.len(), 1);
+    let log = &logs[0];
+    assert!(log.ok && log.stream);
+    let first_token = log.first_token_ms.expect("流式成功记录真实首字时间");
+    assert!(first_token >= 50, "首字时间应包含 80ms 内容延迟，实际 {first_token}ms");
+    assert!(first_token <= log.total_ms, "首字时间不能晚于总耗时");
+    assert!(log.first_byte_ms.is_some(), "响应头时间继续保留");
+
+    // 非流式：首字时间为空。
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/messages", Step::ok(messages_ok()));
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let _ = env
+        .engine()
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("shared", false))
+        .await;
+    let logs = env.logs().await;
+    assert_eq!(logs.len(), 1);
+    assert!(logs[0].ok);
+    assert_eq!(logs[0].first_token_ms, None, "非流式没有首字时间");
+
+    // 首个实质内容到达前就失败：失败且首字时间为空。
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/messages", Step::error(503, "Service unavailable", "server_error"));
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let outcome = env
+        .engine()
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("shared", true))
+        .await;
+    assert!(matches!(outcome, Outcome::Error { .. }));
+    let logs = env.logs().await;
+    assert_eq!(logs.len(), 1);
+    assert!(!logs[0].ok);
+    assert_eq!(logs[0].first_token_ms, None, "首字前失败没有首字时间");
+}
+
+#[tokio::test]
 async fn broadcast_receiver_gets_new_logs_in_order() {
     let mock = MockUpstream::start().await;
     mock.always("/a/v1/messages", Step::ok(messages_ok()));

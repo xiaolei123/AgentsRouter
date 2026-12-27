@@ -33,6 +33,10 @@ describe('LogsPage（10.5）', () => {
     expect(within(row2).getByText('HTTP 200')).toBeInTheDocument();
     expect(within(row2).getByText('厂商乙')).toBeInTheDocument();
     expect(within(row2).getByText(/2\.1 s/)).toBeInTheDocument();
+    expect(row2).toHaveTextContent('首字 400 ms');
+    const hitRate = screen.getByTestId('usage-hit-rate');
+    expect(hitRate).toHaveTextContent('整体缓存命中率 13.3%');
+    expect(hitRate).toHaveTextContent('缓存读取 40 / 输入 300');
 
     const row1 = screen.getByTestId('log-row-1');
     expect(within(row1).getByText('Chat Completions')).toBeInTheDocument();
@@ -86,6 +90,7 @@ describe('LogsPage（10.5）', () => {
 
     expect(within(row2).getByText('尝试轨迹（2）')).toBeInTheDocument();
     expect(within(row2).getByText('余额不足')).toBeInTheDocument();
+    expect(within(row2).getByText('余额不足')).toHaveClass('select-text');
     expect(within(row2).getByText('HTTP 429')).toBeInTheDocument();
     expect(within(row2).getByText('厂商甲')).toBeInTheDocument();
     // 摘要行与成功尝试各出现一次“厂商乙”。
@@ -94,18 +99,34 @@ describe('LogsPage（10.5）', () => {
     const usage = within(row2).getByTestId('log-usage');
     expect(usage).toHaveTextContent('输入 120');
     expect(usage).toHaveTextContent('输出 45');
-    expect(usage).toHaveTextContent('缓存读取 30');
+    expect(usage).toHaveTextContent('缓存读取 30（25.0%）');
     expect(usage).toHaveTextContent('推理 10');
+    // 45 tokens / (2100 - 400) ms = 26.5 tokens/s。
+    expect(within(row2).getByTestId('log-speed')).toHaveTextContent('生成速度 26.5 tokens/s');
 
     // 失败请求的错误信息。
     const row1 = screen.getByTestId('log-row-1');
     await user.click(within(row1).getByRole('button', { name: /展开详情/ }));
     expect(row1).toHaveTextContent('未知模型: nope');
+    expect(within(row1).getByText('未知模型: nope').closest('.select-text')).not.toBeNull();
     expect(within(row1).getAllByText('无').length).toBeGreaterThanOrEqual(1);
 
     // 再次点击收起。
     await user.click(within(row1).getByRole('button', { name: /收起详情/ }));
     expect(row1).not.toHaveTextContent('未知模型: nope');
+  });
+
+  it('旧日志没有真实首字时间时回退响应头时间计算首字与速度', async () => {
+    const baseLog = logsFixture[0];
+    if (!baseLog) throw new Error('缺少日志示例数据');
+    shell.set('recent_logs', () => [{ ...baseLog, first_token_ms: null, first_byte_ms: 320 }]);
+    const user = userEvent.setup();
+    renderWithProviders(<LogsPage />);
+    const row = await screen.findByTestId('log-row-2');
+    expect(row).toHaveTextContent('首字 320 ms');
+    await user.click(within(row).getByRole('button', { name: /展开详情/ }));
+    // 45 tokens / (2100 - 320) ms = 25.3 tokens/s。
+    expect(within(row).getByTestId('log-speed')).toHaveTextContent('25.3 tokens/s');
   });
 
   it('实时追加新请求到列表顶部并刷新当日用量', async () => {

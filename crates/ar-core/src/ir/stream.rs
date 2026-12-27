@@ -72,6 +72,17 @@ impl StreamEvent {
             Self::Started | Self::OpaqueState(_) | Self::Usage(_) | Self::Ping => false,
         }
     }
+
+    /// 这条事件产生的内容字符数（只统计文本、推理、拒绝与工具参数增量）。
+    pub fn output_chars(&self) -> u64 {
+        match self {
+            Self::TextDelta(text) | Self::ReasoningDelta(text) | Self::RefusalDelta(text) => {
+                text.chars().count() as u64
+            }
+            Self::ToolCallDelta { delta, .. } => delta.chars().count() as u64,
+            _ => 0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -98,5 +109,19 @@ mod tests {
         .is_substantive());
         assert!(StreamEvent::ToolCallDelta { index: 0, delta: "{".to_owned() }.is_substantive());
         assert!(StreamEvent::Finished { reason: StopReason::Stop }.is_substantive());
+    }
+
+    #[test]
+    fn output_chars_counts_content_deltas_only() {
+        assert_eq!(StreamEvent::TextDelta("你好a".to_owned()).output_chars(), 3);
+        assert_eq!(StreamEvent::ReasoningDelta("想".to_owned()).output_chars(), 1);
+        assert_eq!(StreamEvent::RefusalDelta("不".to_owned()).output_chars(), 1);
+        assert_eq!(
+            StreamEvent::ToolCallDelta { index: 0, delta: "{\"a\":1}".to_owned() }.output_chars(),
+            7
+        );
+        assert_eq!(StreamEvent::Started.output_chars(), 0);
+        assert_eq!(StreamEvent::Ping.output_chars(), 0);
+        assert_eq!(StreamEvent::Usage(Usage::new(3, 4)).output_chars(), 0);
     }
 }

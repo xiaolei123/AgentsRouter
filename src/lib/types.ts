@@ -158,6 +158,7 @@ export interface RequestLog {
   vendor_id: string | null;
   upstream_model: string | null;
   first_byte_ms: number | null;
+  first_token_ms: number | null;
   total_ms: number;
   usage: Usage | null;
   losses: string[];
@@ -256,6 +257,7 @@ export interface StatsPoint {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
+  decode_ms: number;
 }
 
 export interface StatsBreakdown {
@@ -269,6 +271,7 @@ export interface StatsBreakdown {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
+  decode_ms: number;
 }
 
 export interface FailureCount {
@@ -296,13 +299,21 @@ export interface StatsSummary {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
-  avg_first_byte_ms: number | null;
+  decode_ms: number;
+  avg_first_token_ms: number | null;
   avg_total_ms: number | null;
   timeline: StatsPoint[];
   by_vendor: StatsBreakdown[];
   by_model: StatsBreakdown[];
   by_protocol: ProtocolStats[];
   failures: FailureCount[];
+}
+
+export interface ModelSpeedView {
+  vendor_id: string;
+  model_id: string;
+  /** 当前实时速度（tokens/s）；空闲时为 0。 */
+  current_tps: number;
 }
 
 export interface CatalogUpdate {

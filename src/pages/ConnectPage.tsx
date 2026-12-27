@@ -99,7 +99,7 @@ export function ConnectPage() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <dt className="w-44 shrink-0 text-xs text-label-2">{t('connect.addrNoV1')}</dt>
               <dd
-                className="min-w-0 flex-1 break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
+                className="min-w-0 flex-1 select-text break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
                 data-testid="addr-no-v1"
               >
                 {info.base_url}
@@ -114,7 +114,7 @@ export function ConnectPage() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <dt className="w-44 shrink-0 text-xs text-label-2">{t('connect.addrV1')}</dt>
               <dd
-                className="min-w-0 flex-1 break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
+                className="min-w-0 flex-1 select-text break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
                 data-testid="addr-v1"
               >
                 {baseV1}
@@ -129,7 +129,7 @@ export function ConnectPage() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <dt className="w-44 shrink-0 text-xs text-label-2">{t('connect.accessKey')}</dt>
               <dd
-                className="min-w-0 flex-1 break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
+                className="min-w-0 flex-1 select-text break-all rounded-[6px] bg-fill px-2.5 py-1.5 font-mono text-xs leading-relaxed text-label"
                 data-testid="access-key-value"
               >
                 {showKey ? info.access_key : maskKey(info.access_key)}
@@ -174,7 +174,7 @@ export function ConnectPage() {
                   key={model}
                   className="flex items-center gap-0.5 rounded-full border border-separator bg-fill py-0.5 pl-2.5 pr-1"
                 >
-                  <span className="font-mono text-xs text-label">{model}</span>
+                  <span className="select-text font-mono text-xs text-label">{model}</span>
                   <CopyButton
                     text={model}
                     label={t('connect.copyModel', { name: model })}
@@ -199,7 +199,7 @@ export function ConnectPage() {
             </TabsList>
             {guides.map((guide) => (
               <TabsContent key={guide.id} value={guide.id} className="pt-3">
-                <div data-testid={`guide-${guide.id}`}>
+                <div data-testid={`guide-${guide.id}`} className="select-text">
                   <h3 className="text-sm font-semibold text-label">{guide.title}</h3>
                   <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-2 rounded-[10px] border border-separator bg-fill p-3 text-xs sm:grid-cols-[110px_1fr]">
                     <dt className="text-label-2">{t('connect.protocolLabel')}</dt>
@@ -292,7 +292,7 @@ export function ConnectPage() {
           </div>
 
           {testError ? (
-            <Notice tone="danger" role="alert" className="mt-3">
+            <Notice tone="danger" role="alert" className="mt-3 select-text">
               {testError}
             </Notice>
           ) : null}
@@ -300,7 +300,7 @@ export function ConnectPage() {
           {result ? (
             <div
               data-testid="outlet-test-result"
-              className="mt-3 space-y-2.5 rounded-[10px] border border-separator bg-fill p-3.5 text-xs"
+              className="mt-3 select-text space-y-2.5 rounded-[10px] border border-separator bg-fill p-3.5 text-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={result.ok ? 'success' : 'danger'} dot>

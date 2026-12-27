@@ -10,6 +10,7 @@ import {
   Settings2,
   Waypoints,
 } from 'lucide-react';
+import { EditContextMenu } from '@/components/EditContextMenu';
 import { ServerErrorBanner } from '@/components/ServerErrorBanner';
 import { WindowControls, WindowToolbar } from '@/components/WindowTitleBar';
 import { TooltipProvider } from '@/components/ui/Tooltip';
@@ -199,6 +200,7 @@ export function App({ initialPage = 'vendors' }: AppProps) {
           </div>
         </div>
       </div>
+      <EditContextMenu />
     </TooltipProvider>
   );
 }

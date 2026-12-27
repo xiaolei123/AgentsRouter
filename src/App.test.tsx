@@ -66,11 +66,13 @@ describe('App 框架（10.1 / 10.8）', () => {
     const banner = await screen.findByTestId('server-error-banner');
     expect(banner).toHaveTextContent('出口服务启动失败');
     expect(banner).toHaveTextContent('端口 7788 已被占用');
+    expect(within(banner).getByText('端口 7788 已被占用')).toHaveClass('select-text');
     await waitFor(() => expect(avenueStatus()).toHaveTextContent('未启动'));
 
     await user.click(screen.getByRole('button', { name: '修改端口' }));
     expect(await screen.findByRole('heading', { level: 1, name: '设置' })).toBeInTheDocument();
     expect(await screen.findByTestId('startup-error-reason')).toHaveTextContent('端口 7788 已被占用');
+    expect(screen.getByTestId('startup-error-reason')).toHaveClass('select-text');
 
     const portInput = screen.getByLabelText('端口');
     expect(portInput).toHaveValue(7788);
@@ -107,6 +109,7 @@ describe('App 框架（10.1 / 10.8）', () => {
     const banner = await screen.findByTestId('server-error-banner');
     expect(banner).toHaveTextContent('无法读取应用数据目录');
     expect(screen.getByTestId('init-error-notice')).toHaveTextContent('无法读取应用数据目录');
+    expect(screen.getByTestId('init-error-notice')).toHaveClass('select-text');
     await waitFor(() => expect(avenueStatus()).toHaveTextContent('未启动'));
   });
 });

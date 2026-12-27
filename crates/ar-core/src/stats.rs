@@ -23,6 +23,15 @@ pub const RANGE_7D: &str = "7d";
 const DAY_SECS: i64 = 86_400;
 const HOUR_SECS: i64 = 3_600;
 
+/// 统计筛选条件：厂商 id 与上游模型名；`None` 表示不限。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatsFilter {
+    /// 只统计该厂商最终服务的请求。
+    pub vendor_id: Option<String>,
+    /// 只统计该上游模型的请求。
+    pub model_id: Option<String>,
+}
+
 /// 时间序列上的一个桶。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatsPoint {
@@ -50,6 +59,8 @@ pub struct StatsPoint {
     pub cache_write_tokens: i64,
     /// 推理 token。
     pub reasoning_tokens: i64,
+    /// 生成耗时合计（毫秒；仅符合条件的流式成功请求）。
+    pub decode_ms: i64,
 }
 
 /// 按某个维度（厂商 / 模型）的汇总。
@@ -75,6 +86,8 @@ pub struct StatsBreakdown {
     pub cache_write_tokens: i64,
     /// 推理 token。
     pub reasoning_tokens: i64,
+    /// 生成耗时合计（毫秒；仅符合条件的流式成功请求）。
+    pub decode_ms: i64,
 }
 
 /// 失败类别计数。
@@ -126,8 +139,10 @@ pub struct StatsSummary {
     pub cache_write_tokens: i64,
     /// 推理 token 合计。
     pub reasoning_tokens: i64,
-    /// 平均首字耗时（毫秒；没有数据时为 `None`）。
-    pub avg_first_byte_ms: Option<u64>,
+    /// 生成耗时合计（毫秒；仅符合条件的流式成功请求）。
+    pub decode_ms: i64,
+    /// 平均首字耗时（毫秒；优先真实首字时间，旧日志回退响应头时间；没有数据时为 `None`）。
+    pub avg_first_token_ms: Option<u64>,
     /// 平均总耗时（毫秒；没有数据时为 `None`）。
     pub avg_total_ms: Option<u64>,
     /// 时间序列。
@@ -173,6 +188,7 @@ fn new_point(label: String, bucket_start: i64) -> StatsPoint {
         cache_read_tokens: 0,
         cache_write_tokens: 0,
         reasoning_tokens: 0,
+        decode_ms: 0,
     }
 }
 
@@ -187,6 +203,28 @@ struct Accum {
     cache_read: i64,
     cache_write: i64,
     reasoning: i64,
+    decode_ms: i64,
+}
+
+/// 有效首字时间：优先真实首字时间，旧日志回退响应头时间。
+fn effective_first_token_ms(log: &RequestLog) -> Option<u64> {
+    log.first_token_ms.or(log.first_byte_ms)
+}
+
+/// 可计入平均生成速度的请求的生成耗时（毫秒）。
+fn decode_ms_of(log: &RequestLog) -> Option<i64> {
+    if !log.ok || !log.stream {
+        return None;
+    }
+    let output = log.usage.as_ref().map(|usage| usage.output_tokens).unwrap_or(0);
+    if output == 0 {
+        return None;
+    }
+    let first = effective_first_token_ms(log)?;
+    if log.total_ms <= first {
+        return None;
+    }
+    Some((log.total_ms - first) as i64)
 }
 
 /// 把一条日志累加到桶里，并返回它的 token 与状态分类（供其它分组复用）。
@@ -194,6 +232,7 @@ fn add_to_point(
     point: &mut StatsPoint,
     log: &RequestLog,
     failover: bool,
+    decode_ms: i64,
 ) -> (i64, i64, i64, i64, i64) {
     let (input, output, cache_read, cache_write, reasoning) = token_parts(log);
     point.requests += 1;
@@ -212,6 +251,7 @@ fn add_to_point(
     point.cache_read_tokens += cache_read;
     point.cache_write_tokens += cache_write;
     point.reasoning_tokens += reasoning;
+    point.decode_ms += decode_ms;
     (input, output, cache_read, cache_write, reasoning)
 }
 
@@ -234,6 +274,7 @@ fn add_to_breakdown(
     log: &RequestLog,
     failover: bool,
     tokens: (i64, i64, i64, i64, i64),
+    decode_ms: i64,
 ) {
     let entry = map
         .entry(key.to_owned())
@@ -252,10 +293,36 @@ fn add_to_breakdown(
     entry.cache_read_tokens += tokens.2;
     entry.cache_write_tokens += tokens.3;
     entry.reasoning_tokens += tokens.4;
+    entry.decode_ms += decode_ms;
+}
+
+/// 日志是否满足厂商 / 模型筛选条件。
+fn matches_filter(log: &RequestLog, filter: &StatsFilter) -> bool {
+    if let Some(vendor_id) = &filter.vendor_id {
+        if log.vendor_id.as_deref() != Some(vendor_id.as_str()) {
+            return false;
+        }
+    }
+    if let Some(model_id) = &filter.model_id {
+        if log.upstream_model.as_deref() != Some(model_id.as_str()) {
+            return false;
+        }
+    }
+    true
 }
 
 /// 计算统计总览。`range` 不认识时返回错误说明。
 pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummary, String> {
+    compute_filtered(logs, range, now, &StatsFilter::default())
+}
+
+/// 按厂商 / 上游模型筛选后的统计总览。
+pub fn compute_filtered(
+    logs: &[RequestLog],
+    range: &str,
+    now: i64,
+    filter: &StatsFilter,
+) -> Result<StatsSummary, String> {
     let (since, until, hourly) = match range {
         RANGE_TODAY => {
             let start = day_start(now);
@@ -294,6 +361,9 @@ pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummar
     let mut failures: HashMap<FailureClass, i64> = HashMap::new();
 
     for log in logs {
+        if !matches_filter(log, filter) {
+            continue;
+        }
         if log.ts < since || log.ts >= until {
             continue;
         }
@@ -303,7 +373,8 @@ pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummar
         } else {
             ((log.ts - since) / DAY_SECS).clamp(0, 6) as usize
         };
-        let tokens = add_to_point(&mut timeline[index], log, failover);
+        let decode_ms = decode_ms_of(log).unwrap_or(0);
+        let tokens = add_to_point(&mut timeline[index], log, failover, decode_ms);
 
         total.requests += 1;
         if log.ok {
@@ -322,8 +393,9 @@ pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummar
         total.cache_read += tokens.2;
         total.cache_write += tokens.3;
         total.reasoning += tokens.4;
+        total.decode_ms += decode_ms;
 
-        if let Some(first) = log.first_byte_ms {
+        if let Some(first) = effective_first_token_ms(log) {
             first_sum += first as i64;
             first_count += 1;
         }
@@ -331,8 +403,8 @@ pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummar
         total_count += 1;
 
         let vendor_key = log.vendor_id.as_deref().unwrap_or("");
-        add_to_breakdown(&mut by_vendor, vendor_key, log, failover, tokens);
-        add_to_breakdown(&mut by_model, &log.public_model, log, failover, tokens);
+        add_to_breakdown(&mut by_vendor, vendor_key, log, failover, tokens, decode_ms);
+        add_to_breakdown(&mut by_model, &log.public_model, log, failover, tokens, decode_ms);
 
         let protocol = by_protocol.entry(log.protocol).or_insert(ProtocolStats {
             protocol: log.protocol,
@@ -374,7 +446,8 @@ pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummar
         cache_read_tokens: total.cache_read,
         cache_write_tokens: total.cache_write,
         reasoning_tokens: total.reasoning,
-        avg_first_byte_ms: (first_count > 0).then(|| (first_sum / first_count) as u64),
+        decode_ms: total.decode_ms,
+        avg_first_token_ms: (first_count > 0).then(|| (first_sum / first_count) as u64),
         avg_total_ms: (total_count > 0).then(|| (total_sum / total_count) as u64),
         timeline,
         by_vendor,
@@ -428,6 +501,7 @@ mod tests {
             vendor_id: vendor.map(str::to_owned),
             upstream_model: vendor.map(|_| model.to_owned()),
             first_byte_ms: (!cancelled).then_some(100),
+            first_token_ms: None,
             total_ms: 300,
             usage: usage.map(|(input, output)| Usage::new(input, output)),
             losses: Vec::new(),
@@ -517,8 +591,9 @@ mod tests {
         assert_eq!(stats.input_tokens, 31);
         assert_eq!(stats.output_tokens, 16);
         assert_eq!(stats.cache_read_tokens, 0);
-        assert_eq!(stats.avg_first_byte_ms, Some(100));
+        assert_eq!(stats.avg_first_token_ms, Some(100));
         assert_eq!(stats.avg_total_ms, Some(300));
+        assert_eq!(stats.decode_ms, 0, "测试夹具都是非流式，不计入生成耗时");
 
         assert_eq!(stats.timeline.len(), 24);
         assert_eq!(stats.timeline[0].label, "00:00");
@@ -661,11 +736,218 @@ mod tests {
         assert!(compute(&[], "30d", 1).is_err());
         let stats = compute(&[], RANGE_TODAY, 1_766_800_000).expect("空数据也能算");
         assert_eq!(stats.requests, 0);
-        assert_eq!(stats.avg_first_byte_ms, None);
+        assert_eq!(stats.avg_first_token_ms, None);
         assert_eq!(stats.avg_total_ms, None);
+        assert_eq!(stats.decode_ms, 0);
         assert!(stats.by_vendor.is_empty());
         assert!(stats.failures.is_empty());
         assert_eq!(stats.timeline.len(), 24);
+    }
+
+    #[test]
+    fn first_token_time_is_preferred_and_decode_ms_only_counts_eligible_streams() {
+        let now = 1_766_800_000;
+        let start = day_start(now);
+
+        // 1) 流式成功、显式首字时间：decode = 2400 - 400 = 2000 ms。
+        let mut first = log(
+            start + 10,
+            Protocol::Messages,
+            "m1",
+            true,
+            Some("A"),
+            Some((10, 100)),
+            vec![(None, Some(200))],
+            false,
+        );
+        first.stream = true;
+        first.first_byte_ms = Some(100);
+        first.first_token_ms = Some(400);
+        first.total_ms = 2_400;
+
+        // 2) 流式成功、首字较晚：decode = 1900 - 900 = 1000 ms。
+        let mut second = log(
+            start + 20,
+            Protocol::Messages,
+            "m1",
+            true,
+            Some("A"),
+            Some((20, 300)),
+            vec![(None, Some(200))],
+            false,
+        );
+        second.stream = true;
+        second.first_byte_ms = Some(200);
+        second.first_token_ms = Some(900);
+        second.total_ms = 1_900;
+
+        // 3) 非流式成功：不计 decode，但计入平均首字（回退响应头时间）。
+        let mut non_stream = log(
+            start + 30,
+            Protocol::Messages,
+            "m2",
+            true,
+            Some("B"),
+            Some((30, 999)),
+            vec![(None, Some(200))],
+            false,
+        );
+        non_stream.first_byte_ms = Some(100);
+        non_stream.total_ms = 500;
+
+        // 4) 失败的流式请求：即使有 usage 与首字时间也不计 decode。
+        let mut failed = log(
+            start + 40,
+            Protocol::Messages,
+            "m3",
+            false,
+            Some("C"),
+            Some((5, 10)),
+            vec![(Some(FailureClass::Transient), Some(503))],
+            false,
+        );
+        failed.stream = true;
+        failed.first_byte_ms = Some(100);
+        failed.first_token_ms = Some(300);
+        failed.total_ms = 1_000;
+
+        // 5) 没有 usage 的流式成功：不计 decode。
+        let mut no_usage = log(
+            start + 50,
+            Protocol::Messages,
+            "m4",
+            true,
+            Some("D"),
+            None,
+            vec![(None, Some(200))],
+            false,
+        );
+        no_usage.stream = true;
+        no_usage.first_byte_ms = Some(150);
+        no_usage.first_token_ms = Some(350);
+        no_usage.total_ms = 1_000;
+
+        // 6) 输出为 0 的流式成功：不计 decode。
+        let mut zero_output = log(
+            start + 60,
+            Protocol::Messages,
+            "m5",
+            true,
+            Some("E"),
+            Some((40, 0)),
+            vec![(None, Some(200))],
+            false,
+        );
+        zero_output.stream = true;
+        zero_output.first_byte_ms = Some(100);
+        zero_output.first_token_ms = Some(200);
+        zero_output.total_ms = 800;
+
+        // 7) 旧日志没有 first_token_ms：回退响应头时间 120，decode = 1320 - 120 = 1200 ms。
+        let mut old = log(
+            start + 70,
+            Protocol::Messages,
+            "m1",
+            true,
+            Some("A"),
+            Some((5, 50)),
+            vec![(None, Some(200))],
+            false,
+        );
+        old.stream = true;
+        old.first_byte_ms = Some(120);
+        old.first_token_ms = None;
+        old.total_ms = 1_320;
+
+        // 8) 取消的日志两者皆无：不计入平均首字。
+        let cancelled =
+            log(start + 80, Protocol::Messages, "m6", false, Some("F"), None, vec![], true);
+
+        let stats = compute(
+            &[first, second, non_stream, failed, no_usage, zero_output, old, cancelled],
+            RANGE_TODAY,
+            now,
+        )
+        .expect("today");
+        assert_eq!(stats.decode_ms, 4_200, "2000 + 1000 + 1200");
+        assert_eq!(stats.avg_first_token_ms, Some(338), "(400+900+100+300+350+200+120)/7");
+        assert_eq!(stats.timeline[0].decode_ms, 4_200);
+        let vendor_a = stats.by_vendor.iter().find(|item| item.key == "A").expect("A");
+        assert_eq!(vendor_a.decode_ms, 4_200);
+        let model_m1 = stats.by_model.iter().find(|item| item.key == "m1").expect("m1");
+        assert_eq!(model_m1.decode_ms, 4_200);
+        let model_m2 = stats.by_model.iter().find(|item| item.key == "m2").expect("m2");
+        assert_eq!(model_m2.decode_ms, 0, "非流式不计入");
+    }
+
+    #[test]
+    fn compute_filtered_narrows_to_vendor_and_upstream_model() {
+        let now = 1_766_800_000;
+        let start = day_start(now);
+        let make = |ts: i64, vendor: Option<&str>, upstream: &str, public: &str, ok: bool| {
+            let mut item = log(
+                ts,
+                Protocol::Messages,
+                public,
+                ok,
+                vendor,
+                if ok { Some((10, 5)) } else { None },
+                vec![(None, Some(200))],
+                false,
+            );
+            item.upstream_model = Some(upstream.to_owned());
+            item
+        };
+        let logs = vec![
+            make(start + 10, Some("A"), "m1", "alias1", true),
+            make(start + 20, Some("A"), "m2", "alias2", true),
+            make(start + 30, Some("B"), "m1", "alias1", true),
+            make(start + 40, None, "m1", "alias1", false),
+        ];
+
+        let by_vendor = compute_filtered(
+            &logs,
+            RANGE_TODAY,
+            now,
+            &StatsFilter { vendor_id: Some("A".to_owned()), model_id: None },
+        )
+        .expect("按厂商");
+        assert_eq!(by_vendor.requests, 2);
+        assert_eq!(by_vendor.by_vendor.len(), 1);
+        assert_eq!(by_vendor.by_vendor[0].key, "A");
+
+        let by_model = compute_filtered(
+            &logs,
+            RANGE_TODAY,
+            now,
+            &StatsFilter { vendor_id: None, model_id: Some("m1".to_owned()) },
+        )
+        .expect("按模型");
+        assert_eq!(by_model.requests, 3, "只统计上游模型 m1 的成功与失败（失败无厂商）");
+        assert_eq!(by_model.ok, 2);
+        assert_eq!(by_model.failed, 1);
+
+        let pair = compute_filtered(
+            &logs,
+            RANGE_TODAY,
+            now,
+            &StatsFilter { vendor_id: Some("A".to_owned()), model_id: Some("m1".to_owned()) },
+        )
+        .expect("厂商 + 模型");
+        assert_eq!(pair.requests, 1);
+        assert_eq!(pair.ok, 1);
+        assert_eq!(pair.input_tokens, 10);
+        assert_eq!(pair.by_model[0].key, "alias1");
+
+        let empty = compute_filtered(
+            &logs,
+            RANGE_TODAY,
+            now,
+            &StatsFilter { vendor_id: Some("B".to_owned()), model_id: Some("m2".to_owned()) },
+        )
+        .expect("空结果");
+        assert_eq!(empty.requests, 0);
+        assert!(empty.by_vendor.is_empty());
     }
 
     #[test]
