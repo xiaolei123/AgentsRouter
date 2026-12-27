@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Cpu, Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card } from '@/components/ui/Card';
+import { Badge, Card, SectionTitle } from '@/components/ui/Card';
 import { ConfirmDialog, Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
@@ -185,7 +185,7 @@ export function ModelsPage() {
           <p className="mt-3 text-sm text-label-2">{t('models.empty')}</p>
         </Card>
       ) : (
-        <div className="overflow-hidden rounded-panel border border-separator bg-panel">
+        <Card padded={false} className="overflow-hidden">
           <div className="hidden border-b border-separator bg-fill px-3 py-2 text-xs font-medium text-label-2 lg:grid lg:grid-cols-[minmax(0,1.35fr)_64px_84px_84px_minmax(0,1.25fr)_96px] lg:gap-x-3">
             <span>{t('models.columnModel')}</span>
             <span>{t('models.columnKind')}</span>
@@ -277,7 +277,7 @@ export function ModelsPage() {
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       <ManualAddDialog
@@ -487,7 +487,7 @@ function CapabilityDialog({ model, onClose, onSaved }: CapabilityDialogProps) {
         />
         <div className="space-y-4">
           <section className="space-y-2.5">
-            <h3 className="text-xs font-semibold text-label-2">上下文与输出</h3>
+            <SectionTitle as="h3">上下文与输出</SectionTitle>
             <div className="grid grid-cols-2 gap-3">
               <Field
                 htmlFor="cap-context"
@@ -520,7 +520,7 @@ function CapabilityDialog({ model, onClose, onSaved }: CapabilityDialogProps) {
             </div>
           </section>
           <section className="space-y-2.5 border-t border-separator pt-4">
-            <h3 className="text-xs font-semibold text-label-2">能力覆盖</h3>
+            <SectionTitle as="h3">能力覆盖</SectionTitle>
             <div className="grid grid-cols-3 gap-3">
               <Field
                 htmlFor="cap-tool"

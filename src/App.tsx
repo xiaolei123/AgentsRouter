@@ -95,7 +95,7 @@ export function App({ initialPage = 'vendors' }: AppProps) {
   useGlobalEvents();
   const theme = useSystemTheme();
 
-  // Windows 11 上启用系统级 Mica 窗口材质；不支持时自动保留不透明 CSS 毛玻璃。
+  // Windows 11 上启用系统级 Acrylic 窗口材质；不支持时自动保留不透明 CSS 毛玻璃。
   useEffect(() => {
     let cancelled = false;
     void enableNativeGlass(theme).then((supported) => {

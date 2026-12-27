@@ -48,7 +48,10 @@
   --ng-sidebar: rgba(248, 250, 255, 0.42);
   --ng-toolbar: rgba(248, 250, 255, 0.38);
   --ng-content: rgba(244, 246, 251, 0.42);
-  --ng-float-bg: rgba(255, 255, 255, 0.7);
+  --ng-panel: rgba(255, 255, 255, 0.74);
+  --ng-panel-edge: rgba(255, 255, 255, 0.7);
+  --ng-sheet: rgba(250, 251, 255, 0.88);
+  --ng-float-bg: rgba(255, 255, 255, 0.82);
   --ng-glass-edge: rgba(255, 255, 255, 0.62);
   --ng-glass-sheen: rgba(255, 255, 255, 0.2);
 
@@ -115,7 +118,10 @@
     --ng-sidebar: rgba(22, 24, 30, 0.4);
     --ng-toolbar: rgba(20, 22, 28, 0.36);
     --ng-content: rgba(26, 28, 32, 0.44);
-    --ng-float-bg: rgba(40, 42, 48, 0.72);
+    --ng-panel: rgba(44, 44, 46, 0.66);
+    --ng-panel-edge: rgba(255, 255, 255, 0.12);
+    --ng-sheet: rgba(40, 42, 48, 0.88);
+    --ng-float-bg: rgba(40, 42, 48, 0.82);
     --ng-glass-edge: rgba(255, 255, 255, 0.14);
     --ng-glass-sheen: rgba(255, 255, 255, 0.05);
 
@@ -302,6 +308,16 @@ button:not(:disabled),
   backdrop-filter: blur(28px) saturate(180%);
 }
 
+/* 分组面板：降级模式下为不透明面板；原生材质下透出被模糊的背景。 */
+.material-panel {
+  background: var(--ar-panel);
+}
+
+/* 弹窗与抽屉：比普通面板更实一些，保证表单文字与输入控件清晰。 */
+.material-sheet {
+  background: var(--ar-panel);
+}
+
 /* ---------- 原生窗口材质（Windows 11 Acrylic） ----------
  * 由 App 在确认原生材质生效后给 <html> 加 .native-glass；
  * 此时页面底层透明，整窗真正透出并模糊窗口后面的画面，面板保持不透明保证可读性。 */
@@ -340,6 +356,18 @@ html.native-glass body {
 
 .native-glass .material-float {
   background: var(--ng-float-bg);
+}
+
+.native-glass .material-panel {
+  background: var(--ng-panel);
+  box-shadow: inset 0 1px 0 var(--ng-panel-edge);
+}
+
+.native-glass .material-sheet {
+  background: var(--ng-sheet);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--ng-panel-edge), var(--ar-shadow-float);
 }
 
 .native-select-arrow {
@@ -435,10 +463,16 @@ html.native-glass body {
 @media (prefers-reduced-transparency: reduce) {
   .material-sidebar,
   .material-toolbar,
-  .material-float {
+  .material-float,
+  .material-sheet {
     background: var(--ar-panel) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+  }
+
+  .material-panel {
+    background: var(--ar-panel) !important;
+    box-shadow: none !important;
   }
 
   html.native-glass,

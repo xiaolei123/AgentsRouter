@@ -42,8 +42,8 @@ Badge.displayName = 'Badge';
 const cardVariants = cva('text-label', {
   variants: {
     variant: {
-      /** 标准分组面板：发丝边 + 面板底，无宽阴影。 */
-      panel: 'rounded-panel border border-separator bg-panel',
+      /** 标准分组面板：发丝边 + 面板材质（原生毛玻璃下透出模糊背景），无宽阴影。 */
+      panel: 'material-panel rounded-panel border border-separator',
       /** 面板内部凹槽：填充底、无边框。 */
       inset: 'rounded-[10px] bg-fill',
       plain: 'bg-transparent',
@@ -73,4 +73,14 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return <p className={cn('mt-0.5 text-xs leading-relaxed text-label-2', className)} {...props} />;
+}
+
+export interface SectionTitleProps extends HTMLAttributes<HTMLHeadingElement> {
+  /** 标题层级：面板外分组用 h2，表单 / 弹窗内分组用 h3。 */
+  as?: 'h2' | 'h3' | 'p';
+}
+
+/** 分组小标题：面板外的分区标题，以及弹窗 / 表单内的字段分组标题。 */
+export function SectionTitle({ as: Tag = 'h2', className, ...props }: SectionTitleProps) {
+  return <Tag className={cn('mb-2 text-xs font-semibold text-label-2', className)} {...props} />;
 }

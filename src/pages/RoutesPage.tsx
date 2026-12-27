@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ListOrdered, Pencil, Plus, Trash2, X } from 'lucide
 import { PageHeader } from '@/components/PageHeader';
 import { TargetChain } from '@/components/TargetChain';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/Card';
+import { Badge, Card, CardDescription, CardTitle, SectionTitle } from '@/components/ui/Card';
 import { ConfirmDialog, Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
@@ -126,7 +126,7 @@ export function RoutesPage() {
         </Notice>
       ) : null}
 
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
           <div className="flex items-start gap-2.5">
             <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-fill text-label-2">
@@ -141,7 +141,7 @@ export function RoutesPage() {
             <p className="mt-3 text-sm text-label-2">{t('routes.noVendors')}</p>
           ) : (
             <ol
-              className="mt-3 overflow-hidden rounded-[10px] border border-separator bg-fill/30"
+              className="mt-3 overflow-hidden rounded-[10px] border border-separator bg-fill"
               data-testid="vendor-order-list"
             >
               {overview.vendors.map((vendor, index) => (
@@ -183,11 +183,11 @@ export function RoutesPage() {
         </Card>
 
         <section aria-label={t('routes.publicRoutes')}>
-          <h2 className="mb-2 text-sm font-semibold text-label">{t('routes.publicRoutes')}</h2>
+          <SectionTitle>{t('routes.publicRoutes')}</SectionTitle>
           {autoRoutes.length === 0 ? (
             <Card className="px-6 py-8 text-center text-sm text-label-2">{t('routes.empty')}</Card>
           ) : (
-            <div className="overflow-hidden rounded-panel border border-separator bg-panel">
+            <Card padded={false} className="overflow-hidden">
               {autoRoutes.map((route) => {
                 const ordered = overview.vendors.filter((vendor) => vendor.enabled);
                 const candidates = ordered.filter((vendor) => !route.excluded_vendors.includes(vendor.id));
@@ -261,17 +261,19 @@ export function RoutesPage() {
                   </div>
                 );
               })}
-            </div>
+            </Card>
           )}
         </section>
 
         <section aria-label={t('routes.aliases')}>
-          <h2 className="mb-1 text-sm font-semibold text-label">{t('routes.aliases')}</h2>
-          <p className="mb-2 text-xs leading-relaxed text-label-2">{t('routes.aliasesHint')}</p>
+          <div className="mb-2">
+            <SectionTitle className="mb-1">{t('routes.aliases')}</SectionTitle>
+            <p className="text-xs leading-relaxed text-label-2">{t('routes.aliasesHint')}</p>
+          </div>
           {aliases.length === 0 ? (
             <Card className="px-6 py-8 text-center text-sm text-label-2">{t('routes.noAliases')}</Card>
           ) : (
-            <div className="overflow-hidden rounded-panel border border-separator bg-panel">
+            <Card padded={false} className="overflow-hidden">
               {aliases.map((rule) => (
                 <div
                   key={rule.name}
@@ -313,7 +315,7 @@ export function RoutesPage() {
                   </div>
                 </div>
               ))}
-            </div>
+            </Card>
           )}
         </section>
       </div>
@@ -426,7 +428,7 @@ function AliasDialog({ rule, overview, models, onClose, onSaved }: AliasDialogPr
         if (!open) onClose();
       }}
     >
-      <DialogContent className="w-[min(94vw,640px)]">
+      <DialogContent size="md">
         <DialogHeader
           title={rule ? `${t('common.edit')} · ${rule.name}` : t('routes.addAlias')}
           description={t('routes.aliasesHint')}
@@ -443,14 +445,14 @@ function AliasDialog({ rule, overview, models, onClose, onSaved }: AliasDialogPr
           </Field>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-label-2">{t('routes.targets')}</p>
+            <SectionTitle as="p" className="mb-0">{t('routes.targets')}</SectionTitle>
             {targets.length === 0 ? (
               <p className="text-xs text-warning">{t('routes.aliasTargetRequired')}</p>
             ) : null}
             {targets.map((target, index) => (
               <div
                 key={index}
-                className="flex items-start gap-2 rounded-[10px] border border-separator bg-fill/30 p-2"
+                className="flex items-start gap-2 rounded-[10px] border border-separator bg-fill p-2"
               >
                 <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-panel text-xs font-medium tabular-nums text-label-2 shadow-control">
                   {index + 1}

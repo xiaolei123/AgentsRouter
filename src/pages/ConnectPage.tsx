@@ -93,7 +93,7 @@ export function ConnectPage() {
     <div>
       <PageHeader subtitle={t('connect.subtitle')} />
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         <Card className="p-0">
           <dl className="divide-y divide-separator">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
@@ -172,7 +172,7 @@ export function ConnectPage() {
               {info.models.map((model) => (
                 <li
                   key={model}
-                  className="flex items-center gap-0.5 rounded-full border border-separator bg-fill/50 py-0.5 pl-2.5 pr-1"
+                  className="flex items-center gap-0.5 rounded-full border border-separator bg-fill py-0.5 pl-2.5 pr-1"
                 >
                   <span className="font-mono text-xs text-label">{model}</span>
                   <CopyButton
@@ -201,7 +201,7 @@ export function ConnectPage() {
               <TabsContent key={guide.id} value={guide.id} className="pt-3">
                 <div data-testid={`guide-${guide.id}`}>
                   <h3 className="text-sm font-semibold text-label">{guide.title}</h3>
-                  <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-2 rounded-[10px] border border-separator bg-fill/40 p-3 text-xs sm:grid-cols-[110px_1fr]">
+                  <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-2 rounded-[10px] border border-separator bg-fill p-3 text-xs sm:grid-cols-[110px_1fr]">
                     <dt className="text-label-2">{t('connect.protocolLabel')}</dt>
                     <dd className="font-medium text-label">{guide.protocol}</dd>
                     <dt className="text-label-2">{t('connect.addressLabel')}</dt>
@@ -300,7 +300,7 @@ export function ConnectPage() {
           {result ? (
             <div
               data-testid="outlet-test-result"
-              className="mt-3 space-y-2.5 rounded-[10px] border border-separator bg-fill/40 p-3.5 text-xs"
+              className="mt-3 space-y-2.5 rounded-[10px] border border-separator bg-fill p-3.5 text-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={result.ok ? 'success' : 'danger'} dot>

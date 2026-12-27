@@ -5,6 +5,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader } from '
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { NativeSelect } from '@/components/ui/NativeSelect';
+import { SectionTitle } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { t } from '@/i18n/zh';
 import { api } from '@/lib/api';
@@ -192,7 +193,7 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(94vw,700px)]">
+      <DialogContent size="lg">
         <DialogHeader
           title={editing ? t('vendors.editTitle') : t('vendors.customTitle')}
           description={
@@ -203,7 +204,7 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
         />
         <div className="space-y-5">
           <section className="space-y-3">
-            <h3 className="text-xs font-semibold text-label-2">基础信息</h3>
+            <SectionTitle as="h3">基础信息</SectionTitle>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field htmlFor="vendor-name" label={t('vendors.name')} required>
                 <Input
@@ -246,8 +247,8 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
             </Notice>
           </section>
 
-          <fieldset className="space-y-2.5 border-t border-separator pt-4">
-            <legend className="text-sm font-semibold text-label">{t('vendors.endpoints')}</legend>
+          <fieldset className="space-y-3 border-t border-separator pt-4">
+            <legend className="text-xs font-semibold text-label-2">{t('vendors.endpoints')}</legend>
             <p className="text-xs leading-relaxed text-label-2">{t('vendors.endpointsHint')}</p>
             <div className="space-y-2">
               {PROTOCOLS.map((protocol) => (
@@ -277,7 +278,7 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
           </fieldset>
 
           <section className="space-y-3 border-t border-separator pt-4">
-            <h3 className="text-sm font-semibold text-label">代理与超时</h3>
+            <SectionTitle as="h3">代理与超时</SectionTitle>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field htmlFor="vendor-proxy-mode" label={t('vendors.proxy')}>
                 <NativeSelect
@@ -339,7 +340,7 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
             </div>
           </section>
 
-          <details className="rounded-[10px] border border-separator bg-fill/40 px-3 py-2.5 open:pb-3">
+          <details className="rounded-[10px] border border-separator bg-fill px-3 py-2.5 open:pb-3">
             <summary className="cursor-pointer select-none text-sm font-medium text-label outline-none focus-visible:ring-[3px] focus-visible:ring-accent/35">
               {t('vendors.quirks')}
             </summary>

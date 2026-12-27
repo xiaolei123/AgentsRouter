@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ScrollText, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card, CardTitle } from '@/components/ui/Card';
+import { Badge, Card, CardTitle, SectionTitle } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { NativeSelect } from '@/components/ui/NativeSelect';
@@ -44,7 +44,7 @@ function UsageTable({
 }) {
   return (
     <div data-testid={testId} className="min-w-0">
-      <h3 className="mb-2 text-xs font-semibold text-label-2">{title}</h3>
+      <SectionTitle as="h3">{title}</SectionTitle>
       {rows.length === 0 ? (
         <p className="text-xs text-label-2">{t('logs.usageEmpty')}</p>
       ) : (
@@ -231,7 +231,7 @@ export function LogsPage() {
         </div>
       </Card>
 
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
         <div className="w-40">
           <Field htmlFor="logs-result-filter" label={t('logs.filterResult')}>
             <NativeSelect
@@ -279,7 +279,7 @@ export function LogsPage() {
         <Card className="px-6 py-8 text-center text-sm text-label-2">{t('logs.noMatch')}</Card>
       ) : (
         <ul
-          className="overflow-hidden rounded-panel border border-separator bg-panel"
+          className="material-panel overflow-hidden rounded-panel border border-separator"
           aria-label="请求日志列表"
         >
           {filtered.map((log) => {
@@ -339,7 +339,7 @@ export function LogsPage() {
                 </button>
 
                 {isOpen ? (
-                  <div className="mx-3.5 mb-3.5 space-y-3 rounded-[10px] border border-separator bg-fill/40 p-3.5 text-xs">
+                  <div className="mx-3.5 mb-3.5 space-y-3 rounded-[10px] border border-separator bg-fill p-3.5 text-xs">
                     <div>
                       <h3 className="mb-2 font-semibold text-label-2">
                         {t('logs.attempts')}（{log.attempts.length}）

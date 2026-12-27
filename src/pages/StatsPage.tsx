@@ -69,7 +69,7 @@ function MetricCell({
   hint: string;
 }) {
   return (
-    <div data-testid={`metric-${id}`} className="bg-panel px-4 py-3.5">
+    <div data-testid={`metric-${id}`} className="material-panel px-4 py-3.5">
       <p className="text-xs text-label-2">{label}</p>
       <p className="mt-1 break-all text-2xl font-semibold tabular-nums leading-tight text-label">{value}</p>
       <p className="mt-1 text-xs leading-relaxed text-label-2">{hint}</p>
@@ -240,7 +240,7 @@ export function StatsPage() {
       ) : null}
 
       {summary && !isEmpty ? (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div className="overflow-hidden rounded-panel border border-separator bg-separator">
             <div className="grid grid-cols-2 gap-px md:grid-cols-3 xl:grid-cols-6">
               <MetricCell

@@ -227,7 +227,7 @@ export function VendorsPage() {
         </Card>
       ) : (
         <ul
-          className="overflow-hidden rounded-panel border border-separator bg-panel"
+          className="material-panel overflow-hidden rounded-panel border border-separator"
           aria-label="厂商列表"
         >
           {vendors.map((vendor, index) => {
@@ -250,7 +250,7 @@ export function VendorsPage() {
                 }}
                 className={cn(
                   'border-b border-separator p-4 transition-[background-color,opacity] duration-150 ease-fluid last:border-b-0',
-                  dragId === vendor.id ? 'bg-accent-soft opacity-70' : 'bg-panel hover:bg-fill/40',
+                  dragId === vendor.id ? 'bg-accent-soft opacity-70' : 'bg-transparent hover:bg-fill/40',
                   !vendor.enabled && 'opacity-75',
                 )}
               >
@@ -574,7 +574,7 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(94vw,680px)]">
+      <DialogContent size="lg">
         <DialogHeader title={t('vendors.addTitle')} description={t('vendors.addDesc')} />
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -597,7 +597,7 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
           </div>
 
           <div
-            className="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto rounded-[10px] border border-separator bg-fill/50 p-1.5 sm:grid-cols-3"
+            className="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto rounded-[10px] border border-separator bg-fill p-1.5 sm:grid-cols-3"
             role="listbox"
             aria-label="厂商预置"
           >
@@ -637,7 +637,7 @@ function AddVendorDialog({ open, onOpenChange, presets, onSwitchCustom, onCreate
           </div>
 
           {selected ? (
-            <div className="space-y-3 rounded-[10px] border border-separator bg-fill/40 p-3">
+            <div className="space-y-3 rounded-[10px] border border-separator bg-fill p-3">
               <div className="text-xs text-label-2">
                 <p className="font-medium text-label">{selected.name}</p>
                 <ul className="mt-1 space-y-0.5">

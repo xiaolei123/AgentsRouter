@@ -4,7 +4,7 @@ import { Eye, EyeOff, FolderOpen, Play, RefreshCw, RotateCcw, Square } from 'luc
 import { PageHeader } from '@/components/PageHeader';
 import { CopyButton } from '@/components/CopyButton';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card, CardDescription } from '@/components/ui/Card';
+import { Badge, Card, CardDescription, SectionTitle } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
@@ -54,7 +54,7 @@ function SettingsGroup({
 }) {
   return (
     <section aria-label={label}>
-      <h2 className="mb-1.5 px-1 text-xs font-semibold text-label-2">{label}</h2>
+      <SectionTitle>{label}</SectionTitle>
       {children}
     </section>
   );
