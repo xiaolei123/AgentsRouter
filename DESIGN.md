@@ -70,8 +70,9 @@
 
 ## 材质与窗口
 
-- 根容器 `.app-window-bg` 使用窗口渐变底；侧栏 `.material-sidebar`、顶栏 `.material-toolbar` 使用 `backdrop-filter: blur(30px) saturate(180%)`；浮层 `.material-float` 使用 `blur(24px) saturate(160%)`。具体变量见 `src/index.css`。
-- 窗口保持不透明，不启用系统级透明 / Mica；只在窗口内部模拟材质。
+- 根容器 `.app-window-bg` 使用「柔和环境光 + 窗口渐变」的多层径向渐变底（浅色蓝 / 青 / 靛 / 暖橙，深色深蓝 / 青 / 靛），为毛玻璃提供可透出的色彩与层次。
+- 侧栏 `.material-sidebar`、顶栏 `.material-toolbar` 使用半透明底色（浅色 0.62 / 0.60，深色 0.56 / 0.54）+ `backdrop-filter: blur(36px) saturate(190%)`，并叠加顶部内高光与轻微光泽渐变；浮层 `.material-float` 使用 `blur(28px) saturate(180%)` 与更通透的面板色。具体变量见 `src/index.css`。
+- 窗口保持不透明，不启用系统级透明 / Mica；只在窗口内部模拟材质。即使透出最强环境光，侧栏次要文字对比度仍满足 ≥ 4.5:1（浅色约 4.95:1、深色约 5.65:1）。
 - 顶栏高 52px，`sticky top-0` 放在主区滚动容器内，内容从下方滚过。
 - 侧栏宽 232px；窗口宽 `< 980px` 时收窄到 200px。
 - 主内容最大宽度 1120px，居中。

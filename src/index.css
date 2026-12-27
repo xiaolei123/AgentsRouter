@@ -8,7 +8,12 @@
   color-scheme: light;
 
   --ar-window: #f2f2f7;
-  --ar-window-gradient: linear-gradient(180deg, #e9ebef 0%, #f2f2f7 100%);
+  --ar-window-gradient:
+    radial-gradient(760px 560px at 4% -6%, rgba(10, 132, 255, 0.32), transparent 64%),
+    radial-gradient(680px 520px at -6% 104%, rgba(88, 86, 214, 0.22), transparent 64%),
+    radial-gradient(720px 560px at 104% -2%, rgba(48, 176, 199, 0.28), transparent 64%),
+    radial-gradient(680px 520px at 98% 104%, rgba(255, 149, 0, 0.14), transparent 66%),
+    linear-gradient(180deg, #eef1f7 0%, #f2f2f7 100%);
   --ar-panel: #ffffff;
   --ar-fill: rgba(120, 120, 128, 0.1);
   --ar-fill-strong: rgba(120, 120, 128, 0.16);
@@ -33,10 +38,11 @@
   --ar-danger-soft: rgba(255, 59, 48, 0.1);
   --ar-brand: #0d9488;
 
-  --ar-sidebar: rgba(246, 246, 248, 0.72);
-  --ar-toolbar: rgba(242, 242, 247, 0.72);
-  --ar-float-bg: rgba(255, 255, 255, 0.88);
-  --ar-glass-edge: rgba(255, 255, 255, 0.55);
+  --ar-sidebar: rgba(250, 251, 255, 0.62);
+  --ar-toolbar: rgba(250, 251, 255, 0.6);
+  --ar-float-bg: rgba(255, 255, 255, 0.78);
+  --ar-glass-edge: rgba(255, 255, 255, 0.72);
+  --ar-glass-sheen: rgba(255, 255, 255, 0.38);
   --ar-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
   --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.05);
   --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -61,7 +67,12 @@
     color-scheme: dark;
 
     --ar-window: #1c1c1e;
-    --ar-window-gradient: linear-gradient(180deg, #18181b 0%, #1c1c1e 100%);
+    --ar-window-gradient:
+      radial-gradient(780px 580px at 4% -6%, rgba(10, 132, 255, 0.42), transparent 64%),
+      radial-gradient(700px 540px at -6% 104%, rgba(94, 92, 230, 0.34), transparent 64%),
+      radial-gradient(740px 580px at 104% -2%, rgba(40, 200, 200, 0.28), transparent 64%),
+      radial-gradient(680px 520px at 98% 104%, rgba(10, 132, 255, 0.2), transparent 66%),
+      linear-gradient(180deg, #14161b 0%, #1c1c1e 100%);
     --ar-panel: #2c2c2e;
     --ar-fill: rgba(255, 255, 255, 0.08);
     --ar-fill-strong: rgba(255, 255, 255, 0.14);
@@ -86,10 +97,11 @@
     --ar-danger-soft: rgba(255, 69, 58, 0.16);
     --ar-brand: #2dd4bf;
 
-    --ar-sidebar: rgba(30, 30, 32, 0.72);
-    --ar-toolbar: rgba(28, 28, 30, 0.72);
-    --ar-float-bg: rgba(44, 44, 46, 0.88);
-    --ar-glass-edge: rgba(255, 255, 255, 0.08);
+    --ar-sidebar: rgba(20, 22, 28, 0.56);
+    --ar-toolbar: rgba(18, 20, 26, 0.54);
+    --ar-float-bg: rgba(40, 42, 48, 0.78);
+    --ar-glass-edge: rgba(255, 255, 255, 0.16);
+    --ar-glass-sheen: rgba(255, 255, 255, 0.07);
     --ar-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
     --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
     --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -244,21 +256,33 @@ button:not(:disabled),
 }
 
 .material-sidebar {
-  background: var(--ar-sidebar);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
+  background:
+    linear-gradient(
+      180deg,
+      var(--ar-glass-sheen) 0%,
+      transparent 16%,
+      transparent 82%,
+      var(--ar-glass-sheen) 100%
+    ),
+    var(--ar-sidebar);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  backdrop-filter: blur(36px) saturate(190%);
+  box-shadow: inset 0 1px 0 var(--ar-glass-edge);
 }
 
 .material-toolbar {
-  background: var(--ar-toolbar);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
+  background:
+    linear-gradient(180deg, var(--ar-glass-sheen) 0%, transparent 100%),
+    var(--ar-toolbar);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  backdrop-filter: blur(36px) saturate(190%);
+  box-shadow: inset 0 1px 0 var(--ar-glass-edge);
 }
 
 .material-float {
   background: var(--ar-float-bg);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
 }
 
 .native-select-arrow {
