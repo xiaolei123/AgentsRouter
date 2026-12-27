@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import {
   BarChart3,
   Building2,
@@ -17,6 +17,7 @@ import { t, type CopyKey } from '@/i18n/zh';
 import { cn, focusRing } from '@/lib/cn';
 import { toCommandError } from '@/lib/shell';
 import { useSystemTheme } from '@/lib/theme';
+import { enableNativeGlass } from '@/lib/window';
 import { ConnectPage } from '@/pages/ConnectPage';
 import { LogsPage } from '@/pages/LogsPage';
 import { ModelsPage } from '@/pages/ModelsPage';
@@ -92,7 +93,18 @@ export function App({ initialPage = 'vendors' }: AppProps) {
   const statusQuery = useStatusQuery();
   const initQuery = useInitErrorQuery();
   useGlobalEvents();
-  useSystemTheme();
+  const theme = useSystemTheme();
+
+  // Windows 11 上启用系统级 Mica 窗口材质；不支持时自动保留不透明 CSS 毛玻璃。
+  useEffect(() => {
+    let cancelled = false;
+    void enableNativeGlass(theme).then((supported) => {
+      if (!cancelled) document.documentElement.classList.toggle('native-glass', supported);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [theme]);
 
   const queryErr = statusQuery.error ? toCommandError(statusQuery.error) : null;
   const initError = initQuery.data ?? null;
@@ -149,7 +161,7 @@ export function App({ initialPage = 'vendors' }: AppProps) {
           </p>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="app-content-surface flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <WindowToolbar title={t(activeLabelKey)} />
             {startupError ? (

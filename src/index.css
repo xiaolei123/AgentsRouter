@@ -43,6 +43,15 @@
   --ar-float-bg: rgba(255, 255, 255, 0.78);
   --ar-glass-edge: rgba(255, 255, 255, 0.72);
   --ar-glass-sheen: rgba(255, 255, 255, 0.38);
+
+  /* Windows 11 原生亚克力窗口材质（.native-glass）下的通透表面 */
+  --ng-sidebar: rgba(248, 250, 255, 0.42);
+  --ng-toolbar: rgba(248, 250, 255, 0.38);
+  --ng-content: rgba(244, 246, 251, 0.42);
+  --ng-float-bg: rgba(255, 255, 255, 0.7);
+  --ng-glass-edge: rgba(255, 255, 255, 0.62);
+  --ng-glass-sheen: rgba(255, 255, 255, 0.2);
+
   --ar-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
   --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.05);
   --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -102,6 +111,14 @@
     --ar-float-bg: rgba(40, 42, 48, 0.78);
     --ar-glass-edge: rgba(255, 255, 255, 0.16);
     --ar-glass-sheen: rgba(255, 255, 255, 0.07);
+
+    --ng-sidebar: rgba(22, 24, 30, 0.4);
+    --ng-toolbar: rgba(20, 22, 28, 0.36);
+    --ng-content: rgba(26, 28, 32, 0.44);
+    --ng-float-bg: rgba(40, 42, 48, 0.72);
+    --ng-glass-edge: rgba(255, 255, 255, 0.14);
+    --ng-glass-sheen: rgba(255, 255, 255, 0.05);
+
     --ar-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
     --ar-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
     --ar-shadow-switch: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -285,6 +302,46 @@ button:not(:disabled),
   backdrop-filter: blur(28px) saturate(180%);
 }
 
+/* ---------- 原生窗口材质（Windows 11 Acrylic） ----------
+ * 由 App 在确认原生材质生效后给 <html> 加 .native-glass；
+ * 此时页面底层透明，整窗真正透出并模糊窗口后面的画面，面板保持不透明保证可读性。 */
+html.native-glass,
+html.native-glass body {
+  background: transparent;
+}
+
+.native-glass .app-window-bg {
+  background: transparent;
+}
+
+.native-glass .material-sidebar {
+  background:
+    linear-gradient(
+      180deg,
+      var(--ng-glass-sheen) 0%,
+      transparent 16%,
+      transparent 82%,
+      var(--ng-glass-sheen) 100%
+    ),
+    var(--ng-sidebar);
+  box-shadow: inset 0 1px 0 var(--ng-glass-edge);
+}
+
+.native-glass .material-toolbar {
+  background:
+    linear-gradient(180deg, var(--ng-glass-sheen) 0%, transparent 100%),
+    var(--ng-toolbar);
+  box-shadow: inset 0 1px 0 var(--ng-glass-edge);
+}
+
+.native-glass .app-content-surface {
+  background: var(--ng-content);
+}
+
+.native-glass .material-float {
+  background: var(--ng-float-bg);
+}
+
 .native-select-arrow {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23636366' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
   background-repeat: no-repeat;
@@ -382,6 +439,16 @@ button:not(:disabled),
     background: var(--ar-panel) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+  }
+
+  html.native-glass,
+  html.native-glass body,
+  html.native-glass .app-window-bg {
+    background: var(--ar-window) !important;
+  }
+
+  html.native-glass .app-content-surface {
+    background: var(--ar-window) !important;
   }
 }
 

@@ -22,7 +22,12 @@
         "resizable": true,
         "visible": true,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "transparent": true,
+        "noRedirectionBitmap": true,
+        "windowEffects": {
+          "effects": ["acrylic"]
+        }
       }
     ],
     "security": {

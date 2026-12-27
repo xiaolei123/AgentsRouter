@@ -71,8 +71,9 @@
 ## 材质与窗口
 
 - 根容器 `.app-window-bg` 使用「柔和环境光 + 窗口渐变」的多层径向渐变底（浅色蓝 / 青 / 靛 / 暖橙，深色深蓝 / 青 / 靛），为毛玻璃提供可透出的色彩与层次。
-- 侧栏 `.material-sidebar`、顶栏 `.material-toolbar` 使用半透明底色（浅色 0.62 / 0.60，深色 0.56 / 0.54）+ `backdrop-filter: blur(36px) saturate(190%)`，并叠加顶部内高光与轻微光泽渐变；浮层 `.material-float` 使用 `blur(28px) saturate(180%)` 与更通透的面板色。具体变量见 `src/index.css`。
-- 窗口保持不透明，不启用系统级透明 / Mica；只在窗口内部模拟材质。即使透出最强环境光，侧栏次要文字对比度仍满足 ≥ 4.5:1（浅色约 4.95:1、深色约 5.65:1）。
+- **降级模式（Windows 10 / 浏览器 / 减少透明度）**：根容器 `.app-window-bg` 铺不透明环境光渐变；侧栏/顶栏为半透明 CSS 毛玻璃（浅色 0.62 / 0.60，深色 0.56 / 0.54，`backdrop-filter: blur(36px) saturate(190%)`），面板保持不透明。即使透出最强环境光，侧栏次要文字对比度仍满足 ≥ 4.5:1（浅色约 4.95:1、深色约 5.65:1）。
+- **原生窗口材质（Windows 11）**：Tauri 主窗口启用 `transparent: true`、`noRedirectionBitmap: true`、`windowEffects: { effects: ["acrylic"] }`；前端在确认 Windows 11 且原生 Acrylic 应用成功后，给 `<html>` 加 `.native-glass`，让 `html / body / .app-window-bg` 透明，整窗真正透出并模糊窗口后面的画面。原生模式下表面透明度更低：侧栏/顶栏/内容区浅色 `0.42 / 0.38 / 0.42`、深色 `0.40 / 0.36 / 0.44`；卡片与分组面板保持不透明，保证文字可读。系统主题切换时重新应用 Acrylic，保持深浅色一致。
+- `prefers-reduced-transparency: reduce` 或原生材质不可用时自动回退到不透明 CSS 方案，不出现透明无底色窗口。
 - 顶栏高 52px，`sticky top-0` 放在主区滚动容器内，内容从下方滚过。
 - 侧栏宽 232px；窗口宽 `< 980px` 时收窄到 200px。
 - 主内容最大宽度 1120px，居中。
@@ -143,7 +144,7 @@
 
 环境：Windows 11，独立 `identifier` 的临时 Tauri 配置（`com.agentsrouter.desktop.preview`），不动正式数据目录；正式实例全程保持运行。截图覆盖 1120×780、920×620（CDP 设备尺寸模拟，42 张）与真实最大化（2048×1120 CSS）下的浅 / 深色七个页面、弹窗、启动失败、日志空态与统计空态；全部页面 `scrollWidth <= clientWidth`，无横向溢出。
 
-- **窗口外观**：无边框 + 系统阴影正常，窗口周围可见阴影；`tao` 未为无边框窗口启用 DWM 大圆角，四角保持 Windows 直角。按设计降级选择保留不透明直角，不启用透明窗口。
+- **窗口外观与材质**：无边框 + `transparent: true` + `noRedirectionBitmap: true` + `shadow: true`；Windows 11 Acrylic 生效（DWM `DWMWA_SYSTEMBACKDROP_TYPE = 3`），系统阴影与圆角正常，窗口真正半透明并模糊其后的画面（浅色 / 深色均走查确认，面板保持不透明、文字清晰可读）。窗口置于桌面壁纸上时，顶栏与内容区能明显透出被模糊的背景色块；置于其他窗口上方时透出并模糊该窗口内容。Windows 10 或 `prefers-reduced-transparency` 时自动回退到不透明 CSS 毛玻璃。
 - **绿色控制点**：还原 ↔ 最大化切换正常；最大化后按钮可访问名称与 Tooltip 同步变为「还原窗口」，还原后回到「放大窗口」；最大化时顶栏标题与内容左边缘对齐（608px vs 608px CSS）。
 - **双击标题栏**：双击空白拖动区在最大化 / 还原之间各只切换一次；由 Tauri 内置 `data-tauri-drag-region` 的 `internal_toggle_maximize` 处理，页面未重复绑定双击事件。
 - **黄色控制点**：窗口最小化（`IsIconic = true`），出口服务继续响应（`/v1/models` 返回 401，表示运行中且要求访问密钥）。

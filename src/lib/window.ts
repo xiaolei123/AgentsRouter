@@ -64,3 +64,42 @@ export async function onWindowResized(handler: () => void): Promise<() => void> 
     return () => {};
   }
 }
+
+interface UserAgentDataLike {
+  platform?: string;
+  getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>;
+}
+
+/** 是否为 Windows 11（Chromium 在 Win11 上报告的 platformVersion 主版本 ≥ 13）。 */
+async function isWindows11(): Promise<boolean> {
+  const uaData = (navigator as Navigator & { userAgentData?: UserAgentDataLike }).userAgentData;
+  if (!uaData || uaData.platform !== 'Windows' || !uaData.getHighEntropyValues) return false;
+  try {
+    const values = await uaData.getHighEntropyValues(['platformVersion']);
+    const major = Number.parseInt(values.platformVersion ?? '0', 10);
+    return Number.isFinite(major) && major >= 13;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 启用/切换系统级窗口毛玻璃（Windows 11 Acrylic）。
+ *
+ * 返回 true 表示已成功应用原生材质，调用方应给 <html> 加上 `native-glass`，
+ * 让页面底层透明、真正透出并模糊窗口后面的画面；Windows 10 或调用失败时
+ * 返回 false，界面继续使用不透明的 CSS 毛玻璃降级方案。
+ */
+export async function enableNativeGlass(_theme: 'light' | 'dark'): Promise<boolean> {
+  if (!runningInShell() || !(await isWindows11())) return false;
+  const win = await currentWindow();
+  if (!win) return false;
+  try {
+    const { Effect } = await import('@tauri-apps/api/window');
+    // Acrylic 的系统背景会跟随窗口 / 系统深浅色；重复调用可在主题切换后重新应用。
+    await win.setEffects({ effects: [Effect.Acrylic] });
+    return true;
+  } catch {
+    return false;
+  }
+}
