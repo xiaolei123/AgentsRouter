@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "AgentsRouter",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 920,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "visible": true,
+        "decorations": true,
+        "shadow": true,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "windowEffects": {
+          "effects": ["underWindowBackground"]
+        },
+        "browserAcceleratorKeys": false,
+        "devtools": false,
+        "zoomHotkeysEnabled": false
+      }
+    ]
+  }
+}

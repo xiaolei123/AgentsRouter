@@ -10,11 +10,13 @@ vi.mock('@/lib/window', () => ({
   closeWindow: vi.fn(async () => {}),
   isWindowMaximized: vi.fn(async () => false),
   onWindowResized: vi.fn(async () => () => {}),
+  isMacOS: vi.fn(() => false),
 }));
 
 import { WindowControls, WindowToolbar } from '@/components/WindowTitleBar';
 import {
   closeWindow,
+  isMacOS,
   isWindowMaximized,
   minimizeWindow,
   onWindowResized,
@@ -66,6 +68,24 @@ describe('WindowTitleBar 窗口控制与顶栏', () => {
     await user.click(screen.getByRole('button', { name: '还原窗口' }));
     expect(await screen.findByRole('button', { name: '放大窗口' })).toBeInTheDocument();
     expect(toggleMaximizeWindow).toHaveBeenCalledTimes(2);
+  });
+
+  it('macOS 不渲染自绘控制点，交给系统原生红绿灯', () => {
+    vi.mocked(isMacOS).mockReturnValue(true);
+    render(<WindowControls />);
+
+    expect(screen.queryByRole('button', { name: '关闭窗口' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '最小化窗口' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '放大窗口' })).toBeNull();
+  });
+
+  it('platform 覆盖优先于自动判定', () => {
+    vi.mocked(isMacOS).mockReturnValue(true);
+    const { rerender } = render(<WindowControls platform="default" />);
+    expect(screen.getByRole('button', { name: '关闭窗口' })).toBeInTheDocument();
+
+    rerender(<WindowControls platform="macos" />);
+    expect(screen.queryByRole('button', { name: '关闭窗口' })).toBeNull();
   });
 
   it('顶栏渲染一级标题、拖动区与服务状态', async () => {

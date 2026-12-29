@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { ServiceStatusPill } from '@/components/ServiceStatusPill';
 import { cn, focusRing } from '@/lib/cn';
+import { isMacOS } from '@/lib/window';
 import {
   closeWindow,
   isWindowMaximized,
@@ -9,6 +10,11 @@ import {
   onWindowResized,
   toggleMaximizeWindow,
 } from '@/lib/window';
+
+export interface WindowControlsProps {
+  /** 平台覆盖；缺省按运行环境自动判定（macOS 使用系统红绿灯，测试可注入）。 */
+  platform?: 'macos' | 'default';
+}
 
 interface TrafficLightProps {
   label: string;
@@ -44,11 +50,13 @@ function TrafficLight({ label, colorClass, glyphClass, onClick, children }: Traf
   );
 }
 
-/** 左上角 macOS 风格红黄绿窗口控制点。 */
-export function WindowControls() {
+/** 左上角窗口控制点：Windows 渲染 macOS 风格自绘红绿灯；macOS 交给系统原生红绿灯。 */
+export function WindowControls({ platform }: WindowControlsProps = {}) {
   const [maximized, setMaximized] = useState(false);
+  const showControls = (platform ?? (isMacOS() ? 'macos' : 'default')) === 'default';
 
   useEffect(() => {
+    if (!showControls) return;
     let active = true;
     let unlisten: (() => void) | null = null;
     const sync = () => {
@@ -70,7 +78,9 @@ export function WindowControls() {
       unlisten?.();
       window.removeEventListener('resize', sync);
     };
-  }, []);
+  }, [showControls]);
+
+  if (!showControls) return null;
 
   const handleToggleMaximize = async () => {
     await toggleMaximizeWindow();

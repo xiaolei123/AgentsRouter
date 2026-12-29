@@ -37,15 +37,22 @@ const BG_B = [8, 12, 24];
 const LINE = [45, 212, 191];
 const NODE = [241, 245, 249];
 
+// macOS 图标规范：1024 画布上圆角方块约占 824（四周各留 ~100px 透明留白），
+// 满幅图标在程序坞里会比相邻应用显大一圈。内部图形按同一比例缩放。
+const TILE_HALF = 412; // 824 / 2
+const TILE_R = 185; // 224 * (824 / 1024)
+const ART_SCALE = 0.805;
+const layout = (v) => 512 + (v - 512) * ART_SCALE;
+
 const sources = [
-  [270, 282],
-  [270, 512],
-  [270, 742],
+  [layout(270), layout(282)],
+  [layout(270), layout(512)],
+  [layout(270), layout(742)],
 ];
-const target = [760, 512];
-const SOURCE_R = 66;
-const TARGET_R = 104;
-const LINE_HALF = 17;
+const target = [layout(760), layout(512)];
+const SOURCE_R = 66 * ART_SCALE;
+const TARGET_R = 104 * ART_SCALE;
+const LINE_HALF = 17 * ART_SCALE;
 
 const raw = Buffer.alloc((SIZE * 4 + 1) * SIZE);
 const rgba = Buffer.alloc(SIZE * SIZE * 4);
@@ -54,7 +61,7 @@ for (let y = 0; y < SIZE; y++) {
   raw[y * (SIZE * 4 + 1)] = 0; // 过滤器类型：None
   for (let x = 0; x < SIZE; x++) {
     const i = (y * SIZE + x) * 4;
-    const bgCover = cover(sdRoundRect(x + 0.5, y + 0.5, 512, 512, 512, 224));
+    const bgCover = cover(sdRoundRect(x + 0.5, y + 0.5, 512, 512, TILE_HALF, TILE_R));
     if (bgCover <= 0) {
       continue; // 透明
     }

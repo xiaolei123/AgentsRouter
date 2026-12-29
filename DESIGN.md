@@ -73,8 +73,10 @@
 - 根容器 `.app-window-bg` 使用「柔和环境光 + 窗口渐变」的多层径向渐变底（浅色蓝 / 青 / 靛 / 暖橙，深色深蓝 / 青 / 靛），为毛玻璃提供可透出的色彩与层次。
 - **降级模式（Windows 10 / 浏览器 / 减少透明度）**：根容器 `.app-window-bg` 铺不透明环境光渐变；侧栏/顶栏为半透明 CSS 毛玻璃（浅色 0.62 / 0.60，深色 0.56 / 0.54，`backdrop-filter: blur(36px) saturate(190%)`），面板保持不透明。即使透出最强环境光，侧栏次要文字对比度仍满足 ≥ 4.5:1（浅色约 4.95:1、深色约 5.65:1）。
 - **原生窗口材质（Windows 11）**：Tauri 主窗口启用 `transparent: true`、`noRedirectionBitmap: true`、`windowEffects: { effects: ["acrylic"] }`；前端在确认 Windows 11 且原生 Acrylic 应用成功后，给 `<html>` 加 `.native-glass`，让 `html / body / .app-window-bg` 透明，整窗真正透出并模糊窗口后面的画面。系统主题切换时重新应用 Acrylic，保持深浅色一致。
+- **原生窗口材质（macOS）**：`src-tauri/tauri.macos.conf.json` 平台覆盖主窗口为原生装饰（`decorations: true` + `titleBarStyle: Overlay` + `hiddenTitle: true`），窗口控制交给系统红绿灯（黄点为系统最小化、绿点跟随系统设置），并获得系统圆角与阴影；毛玻璃用系统「窗口后方模糊」`windowEffects: { effects: ["underWindowBackground"] }`，前端确认生效后同样挂 `.native-glass`（复用同一套 `--ng-*` 透明度阶梯）。材质自动跟随系统深浅色；应用内手动主题时同步 `setTheme`。
+- **窗口配置同步约定**：`tauri.macos.conf.json` 因平台配置合并为数组整体替换，必须包含主窗口完整定义——修改 `tauri.conf.json` 的窗口字段（label、尺寸、最小尺寸、transparent、shadow、browserAcceleratorKeys 等）时 MUST 同步 macOS 覆盖文件（差异仅限 decorations / titleBarStyle / hiddenTitle / windowEffects / noRedirectionBitmap）。**发布前 Windows 检查项**：在 Windows 实机走查窗口仍为无边框 + Acrylic（本仓库 macOS 开发机上无法覆盖）。
 - **统一的材质层级（低反差透明度阶梯）**：毛玻璃贯穿整窗，各层只用很小的明度差与发丝边区分，不出现纯白块。原生模式下：
-  - 侧栏 / 顶栏 / 内容区共用同一层底材：浅色 `rgba(242,245,250,0.60)`、深色 `rgba(22,24,29,0.58)`。原生模式下着色由滚动容器 `.app-content-scroll` 单层提供；顶栏与侧栏不再使用 CSS `backdrop-filter`（Windows 11 原生 Acrylic 已模糊窗口后的画面，WebView2 在透明窗口上再叠 `backdrop-filter` 会把区域冲白），顶栏在页面顶部时完全透明、与内容像素一致且不显示底线，仅当内容滚动（`[data-scrolled]`）后浮现同色高不透明度底（`0.97`）与发丝线；侧栏用同一底色加发丝分隔线；
+  - 侧栏 / 顶栏 / 内容区共用同一层底材：浅色 `rgba(242,245,250,0.45)`、深色 `rgba(22,24,29,0.42)`。原生模式下着色由滚动容器 `.app-content-scroll` 单层提供；顶栏与侧栏不再使用 CSS `backdrop-filter`（Windows 11 原生 Acrylic 已模糊窗口后的画面，WebView2 在透明窗口上再叠 `backdrop-filter` 会把区域冲白），顶栏在页面顶部时完全透明、与内容像素一致且不显示底线，仅当内容滚动（`[data-scrolled]`）后浮现同色高不透明度底（`0.97`）与发丝线；侧栏用同一底色加发丝分隔线；
   - 分组面板 / 卡片 `.material-panel`：浅色叠加 `rgba(255,255,255,0.30)` + 顶部 1px 内高光，深色叠加 `rgba(255,255,255,0.06)`；
   - 可操作控件 `.material-control`（输入框、下拉、次按钮、分段 / 标签激活项、路由链胶囊、序号圆点）：在面板基础上再亮一档，浅色 `rgba(255,255,255,0.50)`、深色 `rgba(255,255,255,0.11)`；控件样式放在 `@layer components`，不覆盖 `hover:bg-*` 等工具类；
   - 弹窗 `.material-sheet`：浅色 `rgba(248,250,254,0.86)`、深色 `rgba(34,36,42,0.88)` + 背景模糊；浮层 `.material-float`：`0.84 / 0.86`。

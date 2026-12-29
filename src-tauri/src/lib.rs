@@ -18,7 +18,10 @@ use std::sync::Arc;
 use ar_core::runlog::init_run_logs;
 use ar_core::service::{ServerStatus, Service, ServiceEvent, ServicePaths};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+// 左键唤窗逻辑仅非 macOS 平台使用（macOS 左键交给系统托盘菜单）。
+use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use commands::AppState;
@@ -31,11 +34,29 @@ const MENU_COPY: &str = "copy-address";
 const MENU_QUIT: &str = "quit";
 
 /// 把主窗口带到前台；已隐藏或最小化时先恢复。
+///
+/// macOS 上隐藏窗口时应用会切到 Accessory（程序坞图标消失），
+/// 因此所有显示路径必须先把激活策略恢复为 Regular。
 pub fn focus_main_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    set_dock_visible(app, true);
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+/// macOS：让程序坞图标随主窗口显示 / 隐藏。
+///
+/// 隐藏主窗口（关闭到托盘）时切到 `Accessory`，程序坞不再显示应用图标；
+/// 显示窗口前恢复 `Regular`。切换失败只记日志，不影响窗口本身的显示逻辑。
+#[cfg(target_os = "macos")]
+fn set_dock_visible(app: &AppHandle, visible: bool) {
+    let policy =
+        if visible { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory };
+    if let Err(error) = app.set_activation_policy(policy) {
+        tracing::warn!(%error, "切换程序坞激活策略失败");
     }
 }
 
@@ -46,6 +67,16 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let copy = MenuItem::with_id(app, MENU_COPY, "复制地址", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&status, &separator, &show, &copy, &quit])?;
+    // macOS 菜单栏用 18pt 专用小图标：Tauri 把图标的像素尺寸原样当点数绘制，
+    // 默认窗口图标（128px+）会被画得过大；其余平台沿用默认窗口图标。
+    #[cfg(target_os = "macos")]
+    let icon = match tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png")) {
+        Ok(icon) => icon.to_owned(),
+        Err(_) => {
+            return Err(tauri::Error::AssetNotFound("内置 18x18 托盘图标无效".into()));
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
     let icon = app
         .default_window_icon()
         .cloned()
@@ -54,21 +85,29 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .icon(icon)
         .tooltip("AgentsRouter · 出口未运行")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        // macOS：左键交给系统弹出托盘菜单——多显示器下锚定到被点击的那块屏
+        // （右键事件在镜像状态栏上不做屏幕重定位，会弹到活跃屏，见 design.md D6）；
+        // Windows：左键保持直接唤出主窗口。
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_SHOW => focus_main_window(app),
             MENU_COPY => copy_address(app),
             MENU_QUIT => quit_app(app),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
+        .on_tray_icon_event(|_tray, event| {
+            #[cfg(not(target_os = "macos"))]
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
             } = event
             {
-                focus_main_window(tray.app_handle());
+                focus_main_window(_tray.app_handle());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = event;
             }
         })
         .build(app)?;
@@ -267,8 +306,13 @@ pub fn run() {
                 WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
                     api.prevent_close();
                     window_state::save_current(window);
-                    if let Err(err) = window.hide() {
-                        tracing::warn!(error = %err, "隐藏主窗口失败");
+                    match window.hide() {
+                        Ok(()) => {
+                            // macOS 上隐藏窗口的同时把应用从程序坞移除。
+                            #[cfg(target_os = "macos")]
+                            set_dock_visible(window.app_handle(), false);
+                        }
+                        Err(err) => tracing::warn!(error = %err, "隐藏主窗口失败"),
                     }
                 }
                 // 记住主窗口大小，下次启动恢复。

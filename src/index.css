@@ -44,11 +44,11 @@
   --ar-glass-edge: rgba(255, 255, 255, 0.72);
   --ar-glass-sheen: rgba(255, 255, 255, 0.38);
 
-  /* Windows 11 原生亚克力窗口材质（.native-glass）下的通透表面 */
-  --ng-sidebar: rgba(242, 245, 250, 0.6);
-  --ng-toolbar: rgba(242, 245, 250, 0.6);
+  /* 原生窗口材质（.native-glass）下的通透表面 */
+  --ng-sidebar: rgba(242, 245, 250, 0.45);
+  --ng-toolbar: rgba(242, 245, 250, 0.45);
   --ng-toolbar-scrolled: rgba(242, 245, 250, 0.97);
-  --ng-content: rgba(242, 245, 250, 0.6);
+  --ng-content: rgba(242, 245, 250, 0.45);
   --ng-panel: rgba(255, 255, 255, 0.3);
   --ng-panel-edge: rgba(255, 255, 255, 0.52);
   --ng-control: rgba(255, 255, 255, 0.5);
@@ -116,10 +116,10 @@
   --ar-glass-edge: rgba(255, 255, 255, 0.16);
   --ar-glass-sheen: rgba(255, 255, 255, 0.07);
 
-  --ng-sidebar: rgba(22, 24, 29, 0.58);
-  --ng-toolbar: rgba(22, 24, 29, 0.58);
+  --ng-sidebar: rgba(22, 24, 29, 0.42);
+  --ng-toolbar: rgba(22, 24, 29, 0.42);
   --ng-toolbar-scrolled: rgba(22, 24, 29, 0.97);
-  --ng-content: rgba(22, 24, 29, 0.58);
+  --ng-content: rgba(22, 24, 29, 0.42);
   --ng-panel: rgba(255, 255, 255, 0.06);
   --ng-panel-edge: rgba(255, 255, 255, 0.1);
   --ng-control: rgba(255, 255, 255, 0.11);

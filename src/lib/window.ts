@@ -83,18 +83,33 @@ async function isWindows11(): Promise<boolean> {
   }
 }
 
+/** 是否为 macOS（桌面外壳里即 WKWebView 环境）。 */
+export function isMacOS(): boolean {
+  return navigator.userAgent.includes('Mac');
+}
+
+/** 原生窗口毛玻璃效果种类。 */
+type NativeGlassEffect = 'acrylic' | 'underWindowBackground';
+
 /**
- * 启用/切换系统级窗口毛玻璃（Windows 11 Acrylic）。
+ * 启用/切换系统级窗口毛玻璃（Windows 11 Acrylic / macOS 窗口后方模糊）。
  *
  * 返回 true 表示已成功应用原生材质，调用方应给 <html> 加上 `native-glass`，
- * 让页面底层透明、真正透出并模糊窗口后面的画面；Windows 10 或调用失败时
- * 返回 false，界面继续使用不透明的 CSS 毛玻璃降级方案。
+ * 让页面底层透明、真正透出并模糊窗口后面的画面；Windows 10、Linux 或调用
+ * 失败时返回 false，界面继续使用不透明的 CSS 毛玻璃降级方案。
  *
  * followSystem 为 true 时窗口主题交还给系统；否则按用户选择的浅色 / 深色
- * 设置窗口主题，让 DWM 亚克力背景跟随应用内主题。
+ * 设置窗口主题，让原生材质背景跟随应用内主题。
  */
 export async function enableNativeGlass(theme: 'light' | 'dark', followSystem = false): Promise<boolean> {
-  if (!runningInShell() || !(await isWindows11())) return false;
+  if (!runningInShell()) return false;
+  const windows11 = await isWindows11();
+  const effect: NativeGlassEffect | null = windows11
+    ? 'acrylic'
+    : isMacOS()
+      ? 'underWindowBackground'
+      : null;
+  if (!effect) return false;
   const win = await currentWindow();
   if (!win) return false;
   try {
@@ -104,7 +119,9 @@ export async function enableNativeGlass(theme: 'light' | 'dark', followSystem = 
     } catch {
       // 无法切换窗口主题时忽略，仍尝试应用原生材质。
     }
-    await win.setEffects({ effects: [Effect.Acrylic] });
+    await win.setEffects({
+      effects: [effect === 'acrylic' ? Effect.Acrylic : Effect.UnderWindowBackground],
+    });
     return true;
   } catch {
     return false;

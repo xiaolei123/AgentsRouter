@@ -99,8 +99,9 @@ export function App({ initialPage = 'vendors' }: AppProps) {
   const themePreference = useThemePreference();
   const theme = themePreference === 'system' ? systemTheme : themePreference;
 
-  // 应用主题（浅色 / 深色 / 跟随系统），并在 Windows 11 上启用 / 同步 Acrylic 窗口材质；
-  // 不支持原生材质时自动保留不透明 CSS 毛玻璃。
+  // 应用主题（浅色 / 深色 / 跟随系统），并启用 / 同步系统级窗口材质：
+  // Windows 11 用 Acrylic，macOS 用「窗口后方模糊」；不支持原生材质时
+  // 自动保留不透明 CSS 毛玻璃。
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     let cancelled = false;
@@ -125,6 +126,8 @@ export function App({ initialPage = 'vendors' }: AppProps) {
     <TooltipProvider>
       <div className="app-window-bg flex h-full min-h-0 text-label">
         <aside className="material-sidebar flex w-[232px] shrink-0 flex-col border-r border-separator max-[980px]:w-[200px]">
+          {/* 顶部拖动条：Windows 上放自绘红绿灯；macOS 上 WindowControls 不渲染，
+              这一条留空作为系统原生红绿灯的预留区（约 80×28pt），不放可交互元素。 */}
           <div data-tauri-drag-region="" className="flex h-12 shrink-0 items-center pl-3 pr-2">
             <WindowControls />
             <div data-tauri-drag-region="" className="h-full min-w-0 flex-1" aria-hidden />
