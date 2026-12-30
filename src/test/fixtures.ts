@@ -2,6 +2,8 @@
 import type {
   ConnectInfo,
   HealthIssue,
+  ModelSeries,
+  ModelSeriesPoint,
   ModelSpeedView,
   ModelView,
   OutletTestResult,
@@ -355,6 +357,57 @@ function point(label: string, bucketStart: number, partial: Partial<StatsSummary
 
 const todayStart = 1_798_243_200;
 
+function seriesPoint(bucketStart: number, partial: Partial<ModelSeriesPoint> = {}): ModelSeriesPoint {
+  return {
+    bucket_start: bucketStart,
+    requests: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    decode_ms: 0,
+    ...partial,
+  };
+}
+
+/** 今日（10 分钟桶，144 个）的按模型时间线：`shared` 三段、中间留空桶；`coding` 只有一个点。 */
+function todayModelSeries(): ModelSeries[] {
+  const points = (marks: Record<number, Partial<ModelSeriesPoint>>) =>
+    Array.from({ length: 144 }, (_, index) => seriesPoint(todayStart + index * 600, marks[index]));
+  return [
+    {
+      model: 'shared',
+      points: points({
+        60: { requests: 2, input_tokens: 500, output_tokens: 120, cache_read_tokens: 120, decode_ms: 1200 },
+        61: { requests: 1, input_tokens: 300, output_tokens: 80, decode_ms: 800 },
+        66: { requests: 1, input_tokens: 200, output_tokens: 100, decode_ms: 250 },
+      }),
+    },
+    {
+      model: 'coding',
+      points: points({ 68: { requests: 1, input_tokens: 200, output_tokens: 40, decode_ms: 250 } }),
+    },
+  ];
+}
+
+/** 近 7 天（小时桶，168 个）的按模型时间线。 */
+function weekModelSeries(): ModelSeries[] {
+  const weekStart = todayStart - 6 * 86_400;
+  const points = (marks: Record<number, Partial<ModelSeriesPoint>>) =>
+    Array.from({ length: 168 }, (_, index) => seriesPoint(weekStart + index * 3600, marks[index]));
+  return [
+    {
+      model: 'shared',
+      points: points({
+        24: { requests: 1, input_tokens: 200, output_tokens: 50, decode_ms: 500 },
+        72: { requests: 2, input_tokens: 400, output_tokens: 100, decode_ms: 1000 },
+        144: { requests: 3, input_tokens: 1000, output_tokens: 250, cache_read_tokens: 200, decode_ms: 3000 },
+      }),
+    },
+    { model: 'coding', points: points({ 150: { requests: 1, input_tokens: 200, output_tokens: 40, decode_ms: 250 } }) },
+  ];
+}
+
 export const statsFixtureToday: StatsSummary = {
   range: 'today',
   since: todayStart,
@@ -397,6 +450,8 @@ export const statsFixtureToday: StatsSummary = {
     }
     return point(`${String(hour).padStart(2, '0')}:00`, todayStart + hour * 3600);
   }),
+  bucket_secs: 600,
+  model_series: todayModelSeries(),
   by_vendor: [
     {
       key: 'v_a',
@@ -502,6 +557,8 @@ export const statsFixture7d: StatsSummary = {
       },
     ),
   ],
+  bucket_secs: 3600,
+  model_series: weekModelSeries(),
   by_vendor: [
     { ...statsFixtureToday.by_vendor[0]!, requests: 6, ok: 6, decode_ms: 4000 },
     { ...statsFixtureToday.by_vendor[1]!, requests: 3, ok: 2, failed: 1, decode_ms: 1000 },
@@ -535,6 +592,8 @@ export const emptyStatsFixture: StatsSummary = (() => {
     avg_first_token_ms: null,
     avg_total_ms: null,
     timeline: base.timeline.map((row) => point(row.label, row.bucket_start)),
+    bucket_secs: 600,
+    model_series: [],
     by_vendor: [],
     by_model: [],
     by_protocol: base.by_protocol.map((row) => ({ ...row, requests: 0, tokens: 0 })),

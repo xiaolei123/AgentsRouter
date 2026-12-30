@@ -986,8 +986,14 @@ impl Service {
 
     /// 当日用量汇总（按 UTC 自然日）。
     pub fn today_usage(&self) -> UsageSummary {
+        self.today_usage_with_tz(0)
+    }
+
+    /// 当日用量汇总，日边界按本地时区：`tz_offset_minutes` 是本地相对 UTC 的分钟偏移
+    /// （UTC+8 传 480；0 即 UTC）。
+    pub fn today_usage_with_tz(&self, tz_offset_minutes: i32) -> UsageSummary {
         let now = now_secs() as i64;
-        let start = day_start(now);
+        let start = day_start(now, i64::from(tz_offset_minutes) * 60);
         self.store.aggregate_usage(start, start + 86_400).unwrap_or_default()
     }
 
@@ -996,12 +1002,24 @@ impl Service {
         self.usage_stats_filtered(range, None, None)
     }
 
-    /// 按厂商 / 上游模型筛选的统计数据；筛选为空表示全部。
+    /// 按厂商 / 上游模型筛选的统计数据；筛选为空表示全部。日边界按 UTC。
     pub fn usage_stats_filtered(
         &self,
         range: &str,
         vendor_id: Option<&str>,
         model_id: Option<&str>,
+    ) -> Result<StatsSummary, ServiceError> {
+        self.usage_stats_filtered_with_tz(range, vendor_id, model_id, 0)
+    }
+
+    /// 同 [`Self::usage_stats_filtered`]，日边界与时间标签按本地时区
+    /// （`tz_offset_minutes` 含义见 [`Self::today_usage_with_tz`]）。
+    pub fn usage_stats_filtered_with_tz(
+        &self,
+        range: &str,
+        vendor_id: Option<&str>,
+        model_id: Option<&str>,
+        tz_offset_minutes: i32,
     ) -> Result<StatsSummary, ServiceError> {
         let now = now_secs() as i64;
         let logs = recent_logs(&self.store, crate::logs::MAX_ROWS as usize)
@@ -1010,7 +1028,7 @@ impl Service {
             vendor_id: vendor_id.map(str::to_owned).filter(|value| !value.is_empty()),
             model_id: model_id.map(str::to_owned).filter(|value| !value.is_empty()),
         };
-        stats::compute_filtered(&logs, range, now, &filter)
+        stats::compute_filtered(&logs, range, now, &filter, i64::from(tz_offset_minutes) * 60)
             .map_err(|message| ServiceError::new("invalid", message))
     }
 

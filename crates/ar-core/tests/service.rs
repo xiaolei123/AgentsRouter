@@ -966,6 +966,62 @@ async fn model_speeds_and_filtered_stats_follow_streaming_requests() {
 }
 
 #[tokio::test]
+async fn today_usage_and_stats_follow_local_day() {
+    // 用真实当前时间推 UTC+8 的本地零点，预置两条日志：本地前一天 23:59 与本地当天 00:01。
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("时间").as_secs()
+            as i64;
+    let local_midnight = ar_core::store::day_start(now, 28_800);
+    let row = |ts: i64| ar_core::store::RequestLogRow {
+        id: None,
+        ts,
+        protocol: "messages".to_owned(),
+        public_model: "shared".to_owned(),
+        vendor_id: Some("v_a".to_owned()),
+        upstream_model: Some("shared".to_owned()),
+        status: 200,
+        ok: true,
+        stream: false,
+        cancelled: false,
+        first_byte_ms: Some(10),
+        first_token_ms: None,
+        total_ms: Some(20),
+        usage: Some(r#"{"input_tokens":3,"output_tokens":1}"#.to_owned()),
+        losses: None,
+        attempts: "[]".to_owned(),
+        error: None,
+    };
+    let temp = TempDir::new("local-day");
+    let data_dir = temp.path().join("data");
+    std::fs::create_dir_all(&data_dir).expect("建数据目录");
+    let paths = ServicePaths::from_data_dir(&data_dir);
+    {
+        let store = Store::open(&paths.db_path).expect("打开数据库");
+        store
+            .insert_request_logs(&[row(local_midnight - 60), row(local_midnight + 60)])
+            .expect("写入日志");
+    }
+    let service = Service::start(paths).expect("启动服务");
+
+    let usage = service.today_usage_with_tz(480);
+    let model_row =
+        usage.by_model.iter().find(|row| row.key == "shared").expect("按模型汇总有记录");
+    assert_eq!(model_row.requests, 1, "本地前一天 23:59 的请求不计入当日用量");
+
+    let stats = service.usage_stats_filtered_with_tz("today", None, None, 480).expect("今日统计");
+    assert_eq!(stats.since, local_midnight, "今日从本地零点起");
+    assert_eq!(stats.until, local_midnight + 86_400);
+    assert_eq!(stats.requests, 1);
+    assert_eq!(stats.model_series.len(), 1);
+    assert_eq!(stats.model_series[0].model, "shared");
+
+    // 不传偏移的旧入口保持 UTC 口径：日边界是 UTC 零点。
+    let utc = service.usage_stats("today").expect("UTC 口径");
+    assert_eq!(utc.since, ar_core::store::day_start(now, 0));
+    service.stop_server().await;
+}
+
+#[tokio::test]
 async fn usage_stats_covers_today_and_seven_day_ranges() {
     let mock = MockUpstream::start().await;
     mock.always("/a/v1/models", Step::ok(json!({ "data": [{ "id": "shared" }] })));

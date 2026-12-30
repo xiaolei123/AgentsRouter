@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ar_core::config::{Endpoint, ProxyConfig, Settings, Vendor};
+use ar_core::config::{Endpoint, ModelOverride, ProxyConfig, Settings, Vendor};
 use ar_core::failover::{Engine, RejectedParams};
 use ar_core::gateway::{ApplyOutcome, Gateway, StartError};
 use ar_core::health::Health;
@@ -778,12 +778,13 @@ async fn models_endpoint_supports_both_client_formats_and_single_lookup() {
         .expect("请求");
     assert_eq!(response.status(), 200);
     let body: Value = response.json().await.expect("JSON");
-    // OpenAI 格式：data[].id。
+    // OpenAI 格式：data[].id。列表只有公开模型名，不含任何「厂商/模型」条目。
     let data = body["data"].as_array().expect("data 数组");
     let ids: Vec<&str> = data.iter().filter_map(|entry| entry["id"].as_str()).collect();
-    for expected in ["shared", "only-a", "A/shared", "B/shared", "A/only-a"] {
+    for expected in ["shared", "only-a"] {
         assert!(ids.contains(&expected), "缺少 {expected}: {ids:?}");
     }
+    assert!(ids.iter().all(|id| !id.contains('/')), "模型列表不应包含厂商条目: {ids:?}");
     // Anthropic 格式：type、id、display_name、created_at；顶层 has_more 为 false。
     assert_eq!(body["has_more"], false);
     for entry in data {
@@ -829,6 +830,68 @@ async fn models_endpoint_supports_both_client_formats_and_single_lookup() {
         .expect("请求");
     assert_eq!(response.status(), 404);
     assert_eq!(mock.hit_count(), 0, "模型列表不访问上游");
+    h.gateway.stop().await;
+}
+
+#[tokio::test]
+async fn models_list_hides_hidden_model_and_its_vendor_entries() {
+    let mock = MockUpstream::start().await;
+    let port = free_port();
+    let mut snapshot = snapshot_with(
+        port,
+        vec![vendor("A", 1, &[Protocol::ChatCompletions], &mock.url(""))],
+        vec![model("A", "shared"), model("A", "secret-model")],
+    );
+    // 用户隐藏了 A 的 secret-model。
+    snapshot.overrides.insert(
+        ("A".to_owned(), "secret-model".to_owned()),
+        ModelOverride { hidden: Some(true), ..ModelOverride::default() },
+    );
+    let h = start_gateway(snapshot).await;
+
+    // 列表：只有未隐藏的公开名。
+    let response = h
+        .http
+        .get(format!("{}/v1/models", h.base))
+        .header("authorization", format!("Bearer {KEY}"))
+        .send()
+        .await
+        .expect("请求");
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.expect("JSON");
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .expect("data 数组")
+        .iter()
+        .filter_map(|e| e["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"shared"), "缺少 shared: {ids:?}");
+    assert!(!ids.iter().any(|id| id.contains("secret-model")), "隐藏模型不应列出: {ids:?}");
+
+    // 按 id 查隐藏模型的厂商写法 → 404。
+    let response = h
+        .http
+        .get(format!("{}/v1/models/A/secret-model", h.base))
+        .header("x-api-key", KEY)
+        .send()
+        .await
+        .expect("请求");
+    assert_eq!(response.status(), 404);
+
+    // 请求隐藏的公开名 → 404，且不访问上游。
+    let response = h
+        .http
+        .post(format!("{}/v1/chat/completions", h.base))
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "application/json")
+        .json(&request_body(Protocol::ChatCompletions, "secret-model", false))
+        .send()
+        .await
+        .expect("请求");
+    assert_eq!(response.status(), 404);
+    let body: Value = response.json().await.expect("JSON");
+    assert!(body.to_string().contains("secret-model"), "{body}");
+    assert_eq!(mock.hit_count(), 0, "隐藏模型不访问上游");
     h.gateway.stop().await;
 }
 

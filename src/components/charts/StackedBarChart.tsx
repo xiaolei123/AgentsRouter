@@ -1,4 +1,5 @@
 import { formatCompact, formatNumber } from '@/lib/format';
+import { niceAxis } from '@/components/charts/axis';
 
 export interface StackedSeries {
   key: string;
@@ -20,19 +21,6 @@ export interface StackedBarChartProps {
   ariaLabel: string;
   testId?: string;
   height?: number;
-}
-
-/** 选一个"整"的纵轴：4 个等分刻度，步长取 1 / 2 / 5 × 10^n，刻度保持整数。 */
-function niceAxis(rawMax: number): { max: number; ticks: number[] } {
-  if (rawMax <= 4) {
-    return { max: 4, ticks: [0, 1, 2, 3, 4] };
-  }
-  const rawStep = rawMax / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-  const normalized = rawStep / magnitude;
-  const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-  const step = factor * magnitude;
-  return { max: step * 4, ticks: [0, step, step * 2, step * 3, step * 4] };
 }
 
 const WIDTH = 760;

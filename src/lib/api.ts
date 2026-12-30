@@ -1,5 +1,6 @@
 // 桌面外壳命令的类型化封装：界面只通过这里与 Rust 服务层通信。
 import { callCommand } from '@/lib/shell';
+import { localTzOffsetMinutes } from '@/lib/time';
 import type {
   CatalogUpdate,
   ConnectInfo,
@@ -67,12 +68,18 @@ export const api = {
   saveRouteRule: (rule: RouteRule) => callCommand<void>('save_route_rule', { rule }),
   deleteRouteRule: (name: string) => callCommand<void>('delete_route_rule', { name }),
 
-  // 日志与用量
+  // 日志与用量（「今日」的日边界按本地时区：把本地偏移传给后端）
   recentLogs: (limit = 200) => callCommand<RequestLog[]>('recent_logs', { limit }),
   clearLogs: () => callCommand<void>('clear_logs'),
-  todayUsage: () => callCommand<UsageSummary>('today_usage'),
+  todayUsage: () =>
+    callCommand<UsageSummary>('today_usage', { tzOffsetMinutes: localTzOffsetMinutes() }),
   usageStats: (range: StatsRange, vendorId: string | null = null, modelId: string | null = null) =>
-    callCommand<StatsSummary>('usage_stats', { range, vendorId, modelId }),
+    callCommand<StatsSummary>('usage_stats', {
+      range,
+      vendorId,
+      modelId,
+      tzOffsetMinutes: localTzOffsetMinutes(),
+    }),
   modelSpeeds: () => callCommand<ModelSpeedView[]>('model_speeds'),
 
   // 其它

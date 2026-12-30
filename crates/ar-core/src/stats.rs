@@ -1,10 +1,10 @@
 //! 统计汇总：把请求日志聚合成界面图表需要的时间序列与分组数据。
 //!
-//! 纯计算、不碰存储，便于单元测试。时间按 UTC 自然日 / 小时分桶（与 `day_start`
-//! 和「当日用量」保持一致）。支持两个范围：
+//! 纯计算、不碰存储，便于单元测试。日边界与时间标签按调用方传入的本地时区偏移
+//! 计算（偏移 0 即 UTC，与 `day_start` 一致）。支持两个范围：
 //!
-//! - `today`：当天 0 点起 24 个小时桶；
-//! - `7d`：含当天在内的最近 7 天，每天一个桶。
+//! - `today`：本地当天 0 点起 24 个小时桶；按模型时间线为 10 分钟一个桶（144 个）；
+//! - `7d`：含当天在内的最近 7 天，每天一个桶；按模型时间线为 1 小时一个桶（168 个）。
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,6 +22,7 @@ pub const RANGE_7D: &str = "7d";
 
 const DAY_SECS: i64 = 86_400;
 const HOUR_SECS: i64 = 3_600;
+const TEN_MIN_SECS: i64 = 600;
 
 /// 统计筛选条件：厂商 id 与上游模型名；`None` 表示不限。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -61,6 +62,34 @@ pub struct StatsPoint {
     pub reasoning_tokens: i64,
     /// 生成耗时合计（毫秒；仅符合条件的流式成功请求）。
     pub decode_ms: i64,
+}
+
+/// 某个上游模型在一个时间桶内的累计量（按模型时间线用；比率由前端按现有口径计算）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct ModelSeriesPoint {
+    /// 桶起点（Unix 秒）。
+    pub bucket_start: i64,
+    /// 请求数。
+    pub requests: i64,
+    /// 输入 token。
+    pub input_tokens: i64,
+    /// 输出 token。
+    pub output_tokens: i64,
+    /// 缓存读取 token。
+    pub cache_read_tokens: i64,
+    /// 缓存写入 token。
+    pub cache_write_tokens: i64,
+    /// 生成耗时合计（毫秒；仅符合条件的流式成功请求）。
+    pub decode_ms: i64,
+}
+
+/// 按上游模型分组的时间序列。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelSeries {
+    /// 上游模型名。
+    pub model: String,
+    /// 与横轴一一对应的桶；没有请求的桶各字段为 0。
+    pub points: Vec<ModelSeriesPoint>,
 }
 
 /// 按某个维度（厂商 / 模型）的汇总。
@@ -147,6 +176,10 @@ pub struct StatsSummary {
     pub avg_total_ms: Option<u64>,
     /// 时间序列。
     pub timeline: Vec<StatsPoint>,
+    /// 按模型时间线的桶宽（秒）：今日 600，近 7 天 3600。
+    pub bucket_secs: i64,
+    /// 按上游模型分组的时间线（请求量降序，同量按名字）。
+    pub model_series: Vec<ModelSeries>,
     /// 按厂商汇总（请求数降序）。
     pub by_vendor: Vec<StatsBreakdown>,
     /// 按模型汇总（请求数降序）。
@@ -157,7 +190,7 @@ pub struct StatsSummary {
     pub failures: Vec<FailureCount>,
 }
 
-/// 把 Unix 秒格式化成 UTC 的 (年, 月, 日)；用于 7 天桶的 `MM-DD` 标签。
+/// 把 Unix 秒格式化成 UTC 的 (年, 月, 日)；用于 7 天桶的 `MM-DD` 标签（调用方先加上时区偏移）。
 fn utc_ymd(ts: i64) -> (i64, i64, i64) {
     // Howard Hinnant 的 civil_from_days，对正负时间都成立。
     let days = ts.div_euclid(DAY_SECS);
@@ -311,25 +344,27 @@ fn matches_filter(log: &RequestLog, filter: &StatsFilter) -> bool {
     true
 }
 
-/// 计算统计总览。`range` 不认识时返回错误说明。
+/// 计算统计总览（日边界按 UTC）。`range` 不认识时返回错误说明。
 pub fn compute(logs: &[RequestLog], range: &str, now: i64) -> Result<StatsSummary, String> {
-    compute_filtered(logs, range, now, &StatsFilter::default())
+    compute_filtered(logs, range, now, &StatsFilter::default(), 0)
 }
 
-/// 按厂商 / 上游模型筛选后的统计总览。
+/// 按厂商 / 上游模型筛选后的统计总览；日边界与时间标签按 `tz_offset_secs`
+/// （本地时区相对 UTC 的秒偏移，0 即 UTC）计算。
 pub fn compute_filtered(
     logs: &[RequestLog],
     range: &str,
     now: i64,
     filter: &StatsFilter,
+    tz_offset_secs: i64,
 ) -> Result<StatsSummary, String> {
     let (since, until, hourly) = match range {
         RANGE_TODAY => {
-            let start = day_start(now);
+            let start = day_start(now, tz_offset_secs);
             (start, start + DAY_SECS, true)
         }
         RANGE_7D => {
-            let start = day_start(now) - 6 * DAY_SECS;
+            let start = day_start(now, tz_offset_secs) - 6 * DAY_SECS;
             (start, start + 7 * DAY_SECS, false)
         }
         other => {
@@ -337,18 +372,23 @@ pub fn compute_filtered(
         }
     };
 
+    // 按模型时间线的桶宽：今日 10 分钟，近 7 天 1 小时。
+    let bucket_secs = if hourly { TEN_MIN_SECS } else { HOUR_SECS };
+    let series_len = ((until - since) / bucket_secs) as usize;
+
     let mut timeline: Vec<StatsPoint> = if hourly {
         (0..24).map(|hour| new_point(format!("{hour:02}:00"), since + hour * HOUR_SECS)).collect()
     } else {
         (0..7)
             .map(|day| {
                 let start = since + day * DAY_SECS;
-                let (_, month, date) = utc_ymd(start);
+                let (_, month, date) = utc_ymd(start + tz_offset_secs);
                 new_point(format!("{month:02}-{date:02}"), start)
             })
             .collect()
     };
 
+    let mut model_series: BTreeMap<String, Vec<ModelSeriesPoint>> = BTreeMap::new();
     let mut total = Accum::default();
     let mut cancelled_count: i64 = 0;
     let mut first_sum: i64 = 0;
@@ -375,6 +415,27 @@ pub fn compute_filtered(
         };
         let decode_ms = decode_ms_of(log).unwrap_or(0);
         let tokens = add_to_point(&mut timeline[index], log, failover, decode_ms);
+
+        // 按模型时间线：归组到最终服务的上游模型，桶序号按同一日边界计算。
+        if let Some(model) = log.upstream_model.as_deref() {
+            let series_index =
+                ((log.ts - since) / bucket_secs).clamp(0, series_len as i64 - 1) as usize;
+            let points = model_series.entry(model.to_owned()).or_insert_with(|| {
+                (0..series_len)
+                    .map(|i| ModelSeriesPoint {
+                        bucket_start: since + i as i64 * bucket_secs,
+                        ..ModelSeriesPoint::default()
+                    })
+                    .collect()
+            });
+            let point = &mut points[series_index];
+            point.requests += 1;
+            point.input_tokens += tokens.0;
+            point.output_tokens += tokens.1;
+            point.cache_read_tokens += tokens.2;
+            point.cache_write_tokens += tokens.3;
+            point.decode_ms += decode_ms;
+        }
 
         total.requests += 1;
         if log.ok {
@@ -432,6 +493,18 @@ pub fn compute_filtered(
     failures
         .sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.class.as_str().cmp(b.class.as_str())));
 
+    // 按模型时间线：请求量降序，同量按名字。
+    let mut model_series: Vec<(String, Vec<ModelSeriesPoint>, i64)> = model_series
+        .into_iter()
+        .map(|(model, points)| {
+            let requests = points.iter().map(|point| point.requests).sum();
+            (model, points, requests)
+        })
+        .collect();
+    model_series.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    let model_series: Vec<ModelSeries> =
+        model_series.into_iter().map(|(model, points, _)| ModelSeries { model, points }).collect();
+
     Ok(StatsSummary {
         range: range.to_owned(),
         since,
@@ -450,6 +523,8 @@ pub fn compute_filtered(
         avg_first_token_ms: (first_count > 0).then(|| (first_sum / first_count) as u64),
         avg_total_ms: (total_count > 0).then(|| (total_sum / total_count) as u64),
         timeline,
+        bucket_secs,
+        model_series,
         by_vendor,
         by_model,
         by_protocol,
@@ -513,7 +588,7 @@ mod tests {
     #[test]
     fn today_aggregates_metrics_breakdowns_and_hourly_buckets() {
         let now = 1_766_800_000;
-        let start = day_start(now);
+        let start = day_start(now, 0);
         let logs = vec![
             log(
                 start + 60,
@@ -658,7 +733,7 @@ mod tests {
     #[test]
     fn seven_day_range_uses_daily_buckets_and_boundaries() {
         let now = 1_766_800_000;
-        let today = day_start(now);
+        let today = day_start(now, 0);
         let logs = vec![
             log(
                 today + 10,
@@ -747,7 +822,7 @@ mod tests {
     #[test]
     fn first_token_time_is_preferred_and_decode_ms_only_counts_eligible_streams() {
         let now = 1_766_800_000;
-        let start = day_start(now);
+        let start = day_start(now, 0);
 
         // 1) 流式成功、显式首字时间：decode = 2400 - 400 = 2000 ms。
         let mut first = log(
@@ -883,7 +958,7 @@ mod tests {
     #[test]
     fn compute_filtered_narrows_to_vendor_and_upstream_model() {
         let now = 1_766_800_000;
-        let start = day_start(now);
+        let start = day_start(now, 0);
         let make = |ts: i64, vendor: Option<&str>, upstream: &str, public: &str, ok: bool| {
             let mut item = log(
                 ts,
@@ -910,6 +985,7 @@ mod tests {
             RANGE_TODAY,
             now,
             &StatsFilter { vendor_id: Some("A".to_owned()), model_id: None },
+            0,
         )
         .expect("按厂商");
         assert_eq!(by_vendor.requests, 2);
@@ -921,6 +997,7 @@ mod tests {
             RANGE_TODAY,
             now,
             &StatsFilter { vendor_id: None, model_id: Some("m1".to_owned()) },
+            0,
         )
         .expect("按模型");
         assert_eq!(by_model.requests, 3, "只统计上游模型 m1 的成功与失败（失败无厂商）");
@@ -932,6 +1009,7 @@ mod tests {
             RANGE_TODAY,
             now,
             &StatsFilter { vendor_id: Some("A".to_owned()), model_id: Some("m1".to_owned()) },
+            0,
         )
         .expect("厂商 + 模型");
         assert_eq!(pair.requests, 1);
@@ -944,10 +1022,255 @@ mod tests {
             RANGE_TODAY,
             now,
             &StatsFilter { vendor_id: Some("B".to_owned()), model_id: Some("m2".to_owned()) },
+            0,
         )
         .expect("空结果");
         assert_eq!(empty.requests, 0);
         assert!(empty.by_vendor.is_empty());
+    }
+
+    /// 流式成功日志：首字与响应头同为 `first_ms`、总耗时 `total_ms`，便于构造生成耗时。
+    fn stream_log(
+        ts: i64,
+        model: &str,
+        vendor: &str,
+        input: u64,
+        output: u64,
+        first_ms: u64,
+        total_ms: u64,
+    ) -> RequestLog {
+        let mut entry = log(
+            ts,
+            Protocol::Messages,
+            model,
+            true,
+            Some(vendor),
+            Some((input, output)),
+            vec![(None, Some(200))],
+            false,
+        );
+        entry.stream = true;
+        entry.first_byte_ms = Some(first_ms);
+        entry.first_token_ms = Some(first_ms);
+        entry.total_ms = total_ms;
+        entry
+    }
+
+    #[test]
+    fn local_day_boundary_uses_tz_offset() {
+        // 2026-12-29T16:00Z 即 UTC+8 的 2026-12-30 00:00。
+        let local_midnight = 1_798_560_000;
+        let now = local_midnight + 7 * 3_600;
+        let before = log(
+            local_midnight - 10,
+            Protocol::Messages,
+            "m",
+            true,
+            Some("A"),
+            Some((1, 1)),
+            vec![(None, Some(200))],
+            false,
+        );
+        let after = log(
+            local_midnight + 10,
+            Protocol::Messages,
+            "m",
+            true,
+            Some("A"),
+            Some((1, 1)),
+            vec![(None, Some(200))],
+            false,
+        );
+        let filter = StatsFilter::default();
+        let stats =
+            compute_filtered(&[before.clone(), after.clone()], RANGE_TODAY, now, &filter, 28_800)
+                .expect("today");
+        assert_eq!(stats.since, local_midnight);
+        assert_eq!(stats.until, local_midnight + DAY_SECS);
+        assert_eq!(stats.requests, 1, "本地前一天 23:59:50 的请求不计入今日");
+        // 偏移 0（UTC）时同一时刻仍算 UTC 的 12-29，日起点为 12-29T00:00Z（= 本地 12-29 08:00）。
+        let utc = compute(&[before, after], RANGE_TODAY, now).expect("utc");
+        assert_eq!(utc.since, local_midnight - 16 * 3_600);
+        assert_eq!(utc.requests, 2);
+    }
+
+    #[test]
+    fn labels_follow_local_time() {
+        // 本地 14:25（UTC+8）= 06:25Z，应落在标签 14:00 的小时桶与 14:20–14:30 的 10 分钟桶。
+        let local_midnight = 1_798_560_000;
+        let ts = local_midnight + 14 * 3_600 + 25 * 60;
+        let entry = log(
+            ts,
+            Protocol::Messages,
+            "m",
+            true,
+            Some("A"),
+            Some((1, 1)),
+            vec![(None, Some(200))],
+            false,
+        );
+        let filter = StatsFilter::default();
+        let stats =
+            compute_filtered(&[entry], RANGE_TODAY, ts + 60, &filter, 28_800).expect("today");
+        assert_eq!(stats.timeline[14].label, "14:00");
+        assert_eq!(stats.timeline[14].requests, 1);
+        assert_eq!(stats.bucket_secs, 600);
+        let series = &stats.model_series[0];
+        let index = 14 * 6 + 2;
+        assert_eq!(series.points[index].bucket_start, local_midnight + (14 * 60 + 20) * 60);
+        assert_eq!(series.points[index].requests, 1);
+        assert_eq!(series.points[index - 1].requests, 0);
+        assert_eq!(series.points[index + 1].requests, 0);
+    }
+
+    #[test]
+    fn seven_day_labels_follow_local_time() {
+        // UTC+8 的 2026-12-30 07:00 = 2026-12-29T23:00Z；近 7 天从本地 12-24 00:00 起。
+        let now = 1_798_585_200;
+        let filter = StatsFilter::default();
+        let stats = compute_filtered(&[], RANGE_7D, now, &filter, 28_800).expect("7d");
+        let labels: Vec<&str> = stats.timeline.iter().map(|point| point.label.as_str()).collect();
+        assert_eq!(labels, ["12-24", "12-25", "12-26", "12-27", "12-28", "12-29", "12-30"]);
+        assert_eq!(stats.since, 1_798_560_000 - 6 * DAY_SECS);
+    }
+
+    #[test]
+    fn model_series_uses_ten_minute_buckets_and_token_weighted_sums() {
+        let local_midnight = 1_798_560_000;
+        let now = local_midnight + 15 * 3_600;
+        let bucket = local_midnight + (14 * 60 + 20) * 60;
+        // 同一个 10 分钟桶内的两个流式请求：生成耗时分别为 1000 ms 与 3000 ms。
+        let first = stream_log(bucket + 30, "m", "A", 1_000, 100, 500, 1_500);
+        let second = stream_log(bucket + 120, "m", "A", 2_000, 300, 500, 3_500);
+        // 前一个桶（14:10–14:20）里的请求。
+        let earlier = stream_log(bucket - 60, "m", "A", 500, 50, 500, 1_000);
+        let filter = StatsFilter::default();
+        let stats = compute_filtered(&[first, second, earlier], RANGE_TODAY, now, &filter, 28_800)
+            .expect("today");
+        assert_eq!(stats.bucket_secs, 600);
+        assert_eq!(stats.model_series.len(), 1);
+        let series = &stats.model_series[0];
+        assert_eq!(series.model, "m");
+        assert_eq!(series.points.len(), 144);
+        assert_eq!(series.points[0].bucket_start, local_midnight);
+        assert_eq!(series.points[143].bucket_start, local_midnight + 143 * 600);
+        let point = &series.points[14 * 6 + 2];
+        assert_eq!(point.bucket_start, bucket);
+        assert_eq!(point.requests, 2);
+        assert_eq!(point.input_tokens, 3_000);
+        assert_eq!(point.output_tokens, 400);
+        assert_eq!(point.decode_ms, 4_000, "前端按 400 / 4.0 得 100.0 tokens/s");
+        let previous = &series.points[14 * 6 + 1];
+        assert_eq!(previous.requests, 1);
+        assert_eq!(previous.decode_ms, 500);
+        assert_eq!(series.points[0].requests, 0, "没有请求的桶各字段为 0");
+        assert_eq!(series.points[0].decode_ms, 0);
+    }
+
+    #[test]
+    fn model_series_follows_filter_and_sorts_by_requests() {
+        let start = day_start(1_766_800_000, 0);
+        let now = 1_766_800_000;
+        let alpha = |ts| {
+            log(
+                ts,
+                Protocol::Messages,
+                "alpha",
+                true,
+                Some("A"),
+                Some((1, 1)),
+                vec![(None, Some(200))],
+                false,
+            )
+        };
+        let beta = log(
+            start + 30,
+            Protocol::Messages,
+            "beta",
+            true,
+            Some("B"),
+            Some((1, 1)),
+            vec![(None, Some(200))],
+            false,
+        );
+        // 失败且没有服务厂商的日志：没有上游模型，不进时间线。
+        let orphan = log(
+            start + 40,
+            Protocol::Messages,
+            "gamma",
+            false,
+            None,
+            None,
+            vec![(Some(FailureClass::Transient), Some(503))],
+            false,
+        );
+        let logs = vec![alpha(start + 10), alpha(start + 20), beta.clone(), orphan];
+        let stats = compute(&logs, RANGE_TODAY, now).expect("today");
+        let models: Vec<&str> =
+            stats.model_series.iter().map(|series| series.model.as_str()).collect();
+        assert_eq!(models, ["alpha", "beta"], "按请求量降序，alpha 两个请求在前");
+        // 同量时按名字排序。
+        let tie = compute(&[alpha(start + 10), beta.clone()], RANGE_TODAY, now).expect("today");
+        let models: Vec<&str> =
+            tie.model_series.iter().map(|series| series.model.as_str()).collect();
+        assert_eq!(models, ["alpha", "beta"]);
+        // 筛选厂商 B 只剩 beta。
+        let filter = StatsFilter { vendor_id: Some("B".to_owned()), model_id: None };
+        let filtered = compute_filtered(&logs, RANGE_TODAY, now, &filter, 0).expect("筛选");
+        let models: Vec<&str> =
+            filtered.model_series.iter().map(|series| series.model.as_str()).collect();
+        assert_eq!(models, ["beta"]);
+    }
+
+    #[test]
+    fn seven_day_model_series_uses_hourly_buckets() {
+        // 近 7 天的最后一天就是今天；今天 15:02 的请求落在第 6 × 24 + 15 个小时桶。
+        let start = day_start(1_766_800_000, 0);
+        let entry = log(
+            start + 15 * 3_600 + 120,
+            Protocol::Messages,
+            "m",
+            true,
+            Some("A"),
+            Some((1, 1)),
+            vec![(None, Some(200))],
+            false,
+        );
+        let stats = compute(&[entry], RANGE_7D, 1_766_800_000).expect("7d");
+        assert_eq!(stats.bucket_secs, 3_600);
+        let series = &stats.model_series[0];
+        assert_eq!(series.points.len(), 168, "7 × 24 个小时桶");
+        let index = 6 * 24 + 15;
+        assert_eq!(series.points[index].bucket_start, start + 15 * 3_600);
+        assert_eq!(series.points[index].requests, 1);
+        assert_eq!(series.points[index - 1].requests, 0);
+    }
+
+    #[test]
+    fn model_series_serializes_bucket_secs_and_points() {
+        let start = day_start(1_766_800_000, 0);
+        let entry = log(
+            start + 10,
+            Protocol::Messages,
+            "m",
+            true,
+            Some("A"),
+            Some((10, 5)),
+            vec![(None, Some(200))],
+            false,
+        );
+        let stats = compute(&[entry], RANGE_TODAY, 1_766_800_000).expect("today");
+        let value = serde_json::to_value(&stats).expect("序列化");
+        assert_eq!(value["bucket_secs"], 600);
+        let point = &value["model_series"][0]["points"][0];
+        assert_eq!(value["model_series"][0]["model"], "m");
+        assert_eq!(point["bucket_start"], start);
+        assert_eq!(point["requests"], 1);
+        assert_eq!(point["input_tokens"], 10);
+        assert_eq!(point["output_tokens"], 5);
+        assert_eq!(point["cache_read_tokens"], 0);
+        assert_eq!(point["cache_write_tokens"], 0);
+        assert_eq!(point["decode_ms"], 0);
     }
 
     #[test]

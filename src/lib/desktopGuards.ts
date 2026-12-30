@@ -1,6 +1,7 @@
 // 桌面外壳内的浏览器行为拦截：快捷键、缩放、原生右键菜单、拖放导航与文本选择。
 // 只在 Tauri 外壳里生效；浏览器预览与 Vitest 不会安装这些监听。
 import { runningInShell } from '@/lib/shell';
+import { isMacOS } from '@/lib/window';
 
 export type TextInputElement = HTMLInputElement | HTMLTextAreaElement;
 
@@ -63,8 +64,17 @@ export interface ShortcutEventLike {
   target?: EventTarget | null;
 }
 
+/** 快捷键判定的平台上下文。 */
+export interface ShortcutGuardOptions {
+  /** 是否运行在 macOS：macOS 上 Cmd+W 是系统「关闭窗口」，放行给原生菜单（关闭到托盘），守卫不得吞掉它。 */
+  macOs?: boolean;
+}
+
 /** 是否为应拦截的浏览器快捷键；输入框内除浏览器快捷键外的编辑快捷键会放行。 */
-export function isBlockedBrowserShortcut(event: ShortcutEventLike): boolean {
+export function isBlockedBrowserShortcut(
+  event: ShortcutEventLike,
+  options: ShortcutGuardOptions = {},
+): boolean {
   const key = event.key.toLowerCase();
   const code = event.code ?? '';
   if (event.key === 'F3' || event.key === 'F5' || event.key === 'F12') return true;
@@ -73,6 +83,11 @@ export function isBlockedBrowserShortcut(event: ShortcutEventLike): boolean {
   }
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
 
+  // macOS：纯 Cmd+W（不带 Ctrl / Shift）等同于点击关闭按钮，由 Tauri 默认菜单的 Close Window
+  // 触发 performClose:，走现有的 CloseRequested → 隐藏到托盘；页面一旦 preventDefault 就会把它吞掉。
+  if (options.macOs && event.metaKey && !event.ctrlKey && !event.shiftKey && (code === 'KeyW' || key === 'w')) {
+    return false;
+  }
   if ((code === 'KeyA' || key === 'a') && !event.shiftKey) {
     return !isEditableTextTarget(event.target ?? null);
   }
@@ -108,7 +123,7 @@ export function installDesktopGuards(): () => void {
   if (!runningInShell()) return () => {};
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!isBlockedBrowserShortcut(event)) return;
+    if (!isBlockedBrowserShortcut(event, { macOs: isMacOS() })) return;
     event.preventDefault();
     event.stopPropagation();
   };

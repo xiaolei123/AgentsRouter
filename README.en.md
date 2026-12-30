@@ -6,22 +6,23 @@ Connect Zhipu, DeepSeek, OpenAI, Anthropic, Gemini and more behind a single loca
 
 [English](README.en.md) | [简体中文](README.md)
 
-> Current version: **v0.2.0** · Windows 10 / 11 x64
+> Current version: **v0.3.0** · Windows 10 / 11 x64 · macOS arm64
 
 ## Download
 
-Get the latest build from [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest), or download v0.2.0 directly:
+Get the latest build from [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest), or download v0.3.0 directly:
 
 | Package | File | Notes |
 | --- | --- | --- |
-| Installer (recommended) | [AgentsRouter_0.2.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.2.0/AgentsRouter_0.2.0_x64-setup.exe) | Double-click to install per user without admin rights; creates Start Menu and Desktop shortcuts |
-| Portable | [AgentsRouter_0.2.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.2.0/AgentsRouter_0.2.0_x64-portable.zip) | Unzip and run `AgentsRouter.exe`; no installation required |
+| Installer (recommended, Windows) | [AgentsRouter_0.3.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-setup.exe) | Double-click to install per user without admin rights; creates Start Menu and Desktop shortcuts |
+| Portable (Windows) | [AgentsRouter_0.3.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-portable.zip) | Unzip and run `AgentsRouter.exe`; no installation required |
+| macOS (arm64) | [AgentsRouter_0.3.0_aarch64.dmg](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_aarch64.dmg) | Drag into Applications; not notarized — on first launch allow it under System Settings → Privacy & Security or choose "Open Anyway" |
 
-**Requirements:** Windows 10 (1809+) or Windows 11, x64; WebView2 Runtime (included in Windows 11; install Microsoft Edge WebView2 Runtime on Windows 10 if missing).
+**Requirements:** Windows 10 (1809+) or Windows 11, x64 (WebView2 Runtime required; included in Windows 11); macOS 13+, Apple Silicon (arm64).
 
 - Installer and portable builds share the same data directory: `%APPDATA%\com.agentsrouter.desktop`.
 - First launch generates an outlet access key and starts the local outlet at `http://127.0.0.1:7788`.
-- Installers are not code-signed yet, so Windows may show "Unknown publisher". Choose "Run anyway" to continue.
+- The builds are not code-signed: Windows may show "Unknown publisher" (choose "Run anyway"), and the macOS DMG is not notarized so Gatekeeper may block the first launch (right-click → Open, or allow it under System Settings → Privacy & Security).
 - AgentsRouter runs as a single instance: launching it again simply brings the existing window to the front.
 
 ## Why AgentsRouter
@@ -84,7 +85,7 @@ Provider A  Provider B  Provider C   (tried in priority order, falling back auto
 
 - **Public model name** (e.g. `deepseek-chat`): aggregates all enabled providers offering that model and tries them in provider priority order.
 - **Alias** (e.g. `coding`): tries your ordered targets in sequence and takes precedence over same-name models.
-- **`vendor/model`**: when the first segment matches a configured provider id, the request goes only to that provider (provider ids appear in logs and the `x-agents-router-upstream` response header).
+- **`vendor/model`**: when the first segment matches a configured provider id, the request goes only to that provider (provider ids appear in logs and the `x-agents-router-upstream` response header). Use this form directly: the model-list endpoint `GET /v1/models` returns only public model names and aliases and does not list vendor entries (looking one up by id via `GET /v1/models/{vendor/model}` still works).
 - If no usable target exists, the outlet returns 404 with the requested model name in the error message.
 
 ## Data and privacy
@@ -137,5 +138,6 @@ More docs: [Local API](docs/local-api.md) · [Built-in presets](docs/presets.md)
 
 ## Versions
 
+- **v0.3.0:** New per-model generation-speed and cache-hit-rate timelines on the Stats page (10-minute buckets for today, hourly for the last 7 days) with hover readouts for every model; the "today" boundary and time axis now follow the local timezone, and the Stats page auto-refreshes every 60 seconds; the outlet `GET /v1/models` now lists public model names only (`vendor/model` remains routable and still resolvable by id); on macOS Cmd+W now matches the close button (hides to tray and removes the Dock icon).
 - **v0.2.0:** Adds cache hit rate and average generation speed metrics, provider/model filtering on the Stats page, live speed in the model list, true first-token latency, and model selection plus refresh in the provider edit dialog. Also removes browser-style refresh / inspect / zoom and native context menus, with an in-app editing menu for text fields.
 - **v0.1.0:** First public release with multi-provider management, automatic failover, the three-protocol outlet and local usage statistics.

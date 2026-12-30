@@ -555,7 +555,12 @@ async fn dispatch(State(inner): State<Arc<GatewayInner>>, request: Request) -> R
             json_response(200, json!({ "input_tokens": tokens }), &HeaderMap::new())
         }
         LocalRoute::ListModels => {
-            let entries = model_entries(&snapshot, &inner.catalog.snapshot());
+            // 列表只公开公开模型名（含别名）；「厂商/模型」条目不列出，
+            // 只能按 id 查询（GetModel）或直接请求。
+            let entries: Vec<Value> = model_entries(&snapshot, &inner.catalog.snapshot())
+                .into_iter()
+                .filter(|entry| entry.get("vendor_id").is_none())
+                .collect();
             let first_id =
                 entries.first().and_then(|entry| entry["id"].as_str()).map(str::to_owned);
             let last_id = entries.last().and_then(|entry| entry["id"].as_str()).map(str::to_owned);
@@ -586,7 +591,8 @@ async fn dispatch(State(inner): State<Arc<GatewayInner>>, request: Request) -> R
     with_common_headers(response)
 }
 
-/// 模型列表条目：同时带 OpenAI 与 Anthropic 两种列表格式要求的字段。
+/// 模型条目（公开名与「厂商/模型」都在）：同时带 OpenAI 与 Anthropic 两种列表格式要求的字段。
+/// 列表端点只输出其中的公开条目；按 id 查询在完整集合里找。
 fn model_entries(snapshot: &crate::snapshot::ConfigSnapshot, catalog: &ModelCatalog) -> Vec<Value> {
     list_models(snapshot, catalog)
         .into_iter()

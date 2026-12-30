@@ -91,7 +91,7 @@
 窗口在开发（`tauri dev`）与发布构建中都按原生桌面应用约束 WebView2 行为，避免露出浏览器痕迹：
 
 - **原生开关**：`src-tauri/tauri.conf.json` 主窗口设置 `browserAcceleratorKeys: false`、`devtools: false`、`zoomHotkeysEnabled: false`；不覆盖 `additionalBrowserArgs`，不引入 `unsafe`。开发时如需界面检查器，临时把 `devtools` 改回 `true` 或使用浏览器预览。
-- **前端防护**：`src/main.tsx` 在 `runningInShell()` 时调用 `installDesktopGuards()`（`src/lib/desktopGuards.ts`），捕获拦截刷新 / 查找 / 打印 / 保存 / 开发者工具等浏览器快捷键、非输入区 Ctrl+A、Ctrl+滚轮、文件与链接拖入、鼠标侧键与任意区域的浏览器原生右键菜单；`contextmenu` 一律阻止，输入控件交给应用内菜单。浏览器 `npm run dev` 预览不启用这些限制。
+- **前端防护**：`src/main.tsx` 在 `runningInShell()` 时调用 `installDesktopGuards()`（`src/lib/desktopGuards.ts`），捕获拦截刷新 / 查找 / 打印 / 保存 / 开发者工具等浏览器快捷键、非输入区 Ctrl+A、Ctrl+滚轮、文件与链接拖入、鼠标侧键与任意区域的浏览器原生右键菜单；`contextmenu` 一律阻止，输入控件交给应用内菜单。浏览器 `npm run dev` 预览不启用这些限制。**macOS 例外**：纯 Cmd+W 不拦截——它是系统「关闭窗口」，由 Tauri 默认应用菜单的 Close Window 触发 `performClose:`，走 `CloseRequested → 隐藏到托盘`（与点红绿灯一致）；WKWebView 里页面一旦对 Cmd 组合键 `preventDefault`，原生菜单就收不到它，所以守卫必须放行（`isBlockedBrowserShortcut(event, { macOs: isMacOS() })`）。因此**不得禁用 Tauri 默认应用菜单**（`enable_macos_default_menu(false)` 会让 Cmd+W 失效）。Windows 上 Ctrl+W 仍按原样拦截。
 - **选择范围**：`src/index.css` 的 `@layer base` 对 `body` 禁用 `user-select`，`input` / `textarea` / `[contenteditable]` 恢复可选；可复制内容用 Tailwind `select-text` 白名单放行。白名单包括接入页的地址、访问密钥、模型名、四份指引（含代码块）与测试结果，日志展开后的尝试失败消息与请求错误，服务启动失败原因及各处错误提示。侧栏、顶栏、按钮、徽标、卡片、表头与收起的日志行不可选中。
 - **输入框右键菜单**：`EditContextMenu` Portal 到 `body`（`z-[60]`、`pointer-events-auto`，高于 Radix Dialog），只在文本输入框与文本域弹出，提供「剪切 / 复制 / 粘贴 / 全选」。无选区时禁用剪切 / 复制，只读字段禁用剪切 / 粘贴，禁用字段不弹菜单；保持输入框焦点与选区，支持 ↑/↓/Home/End/Enter/Space/Esc/Tab，点击菜单外部、滚动或窗口失焦时关闭，定位限制在视口内。粘贴通过 `read_text` 命令读取系统剪贴板（`src/lib/textEditing.ts` 优先 `execCommand('insertText')`，回退原生 value setter + `input` 事件同步受控值）。
 - **表单辅助**：`Input` / `Textarea` 默认 `autoComplete="off"`、`spellCheck={false}`；厂商创建与编辑弹窗的密钥输入框显式 `autoComplete="new-password"`。
@@ -133,6 +133,8 @@
 - **路由**：厂商优先级为带序号的凹槽列表；公开路由与别名共用 `TargetChain`（目标胶囊 + 健康点 + `→` 箭头，异常目标使用警示底色与「异常」文字）；别名弹窗目标行为带序号圆点的紧凑卡片。
 - **日志**：当日用量面板为双栏（窄窗口单栏）表格，标题下显示整体缓存命中率；日志列表为单个分组面板，行内自然换行为两行，展开区为内嵌凹槽面板（时间线式尝试轨迹、转换损失、用量含单条命中率与生成速度、错误）；「首字」优先显示真实首字时间，旧日志回退响应头时间。
 - **统计**：页首筛选条（厂商 / 模型两个原生下拉，模型选项随厂商收窄，切换厂商重置模型）；指标区为单块分组面板（8 格，2 / 4 列响应式：请求总数、成功率、发生切换、缓存命中率、输入 Tokens、输出 Tokens、平均生成速度、平均耗时）；趋势图整行（Token 趋势按未缓存输入、缓存读取、缓存写入、非推理输出、推理互斥分段），排行与分布 2 列（厂商 / 模型排行明细附命中率与平均速度）；图表颜色全部来自 `--ar-chart-*`。
+- **统计的时区**：「今日」的日边界、小时柱标签、日志页「当日用量」都按用户本地时区的自然日计算。前端调用 `usage_stats` / `today_usage` 时传 `tzOffsetMinutes = -new Date().getTimezoneOffset()`（UTC+8 为 480），后端 `day_start(now, offset)` 据此取本地零点；参数缺省 0 即 UTC（旧调用方不变）。固定偏移在夏令时切换日会有 1 小时误差，不处理。
+- **按模型时间线**：Token 趋势之后两张 `LineChart`（手写 SVG，`src/components/charts/LineChart.tsx`）——「生成速度（按模型）」与「缓存命中率（按模型）」。数据来自 `StatsSummary.model_series`（后端在同一遍日志遍历里按上游模型归组，每桶只给求和：requests / input / cache_read / output / decode_ms），前端按现有口径算比率：速度 = 输出 ÷ 生成耗时（只计流式成功请求），命中率 = 缓存读取 ÷ 输入；分母为 0 的桶为 `null`，线在该处断开而不落 0。今日每 10 分钟一个桶（144 个）、近 7 天每 1 小时一个桶（168 个），横轴固定为整个范围；标签为本地时间（今日每 2 小时一个、近 7 天每天 0 点一个）。鼠标移到线上定位到所在桶，显示十字线与浮层（桶起止 + 每个模型的值或 `—`，指针在右半边时浮层翻到左侧）。统计页可见时每 60 秒自动重新取数（`useStatsQuery` 的 `refetchInterval`）。
 - **接入**：连接信息三行（标签 + 凹槽等宽值 + 复制按钮）；模型名胶囊；指引为分段样式 Tabs + 凹槽键值表 + 编号步骤 + 可横向滚动代码块；测试结果内尝试项以箭头串联。
 - **设置**：macOS 系统设置式分组（服务 / 监听与路由 / 访问密钥 / 启动与数据），整行开关，行间发丝线，保存按钮位于发丝分隔的底部操作栏。
 

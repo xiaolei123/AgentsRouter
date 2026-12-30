@@ -3,6 +3,12 @@ import { BarChart3, RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { HorizontalBarChart, type HorizontalBarItem } from '@/components/charts/HorizontalBarChart';
+import {
+  LineChart,
+  formatPercentValue,
+  type LineSeries,
+  type LineTick,
+} from '@/components/charts/LineChart';
 import { StackedBarChart, type StackedPoint, type StackedSeries } from '@/components/charts/StackedBarChart';
 import { Card, CardDescription, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -17,11 +23,14 @@ import {
   formatNumber,
   formatPercent,
   formatSpeed,
+  formatTps,
 } from '@/lib/format';
+import { formatBucketRange, formatClockHM, formatDateMD } from '@/lib/time';
 import {
   FAILURE_CLASS_LABEL,
   protocolLabel,
   type FailureClass,
+  type ModelSeries,
   type ModelView,
   type Protocol,
   type StatsBreakdown,
@@ -37,6 +46,9 @@ import {
 
 const EMPTY_VENDORS: Vendor[] = [];
 const EMPTY_MODELS: ModelView[] = [];
+const EMPTY_MODEL_SERIES: ModelSeries[] = [];
+/** 调色板可用颜色数（`--ar-chart-1..9`）。 */
+const SERIES_COLOR_COUNT = 9;
 
 const chart = (index: number) => `var(--ar-chart-${index})`;
 const STATUS_COLORS = { ok: chart(2), failed: chart(4), cancelled: chart(3) };
@@ -161,6 +173,46 @@ export function StatsPage() {
     }
     return Array.from(ids).sort();
   }, [models, vendorFilter]);
+
+  // 按模型时间线：固定横轴（今日 144 个 10 分钟桶 / 近 7 天 168 个小时桶），每个上游模型一条线。
+  // 比率沿用现有口径：速度 = 输出 ÷ 生成耗时（只计符合条件的流式成功请求），命中率 = 缓存读取 ÷ 输入。
+  const seriesUnit = range === 'today' ? t('stats.seriesUnit10m') : t('stats.seriesUnit1h');
+  const modelSeriesData = useMemo(() => {
+    const bucketSecs = summary?.bucket_secs ?? (range === 'today' ? 600 : 3600);
+    const since = summary?.since ?? 0;
+    const count = summary ? Math.max(0, Math.round((summary.until - summary.since) / bucketSecs)) : 0;
+    const bucketStarts = Array.from({ length: count }, (_, index) => since + index * bucketSecs);
+    const source = summary?.model_series ?? EMPTY_MODEL_SERIES;
+    const colorOf = (index: number) => chart(1 + (index % SERIES_COLOR_COUNT));
+    const speedSeries: LineSeries[] = source.map((item, index) => ({
+      key: item.model,
+      label: item.model,
+      color: colorOf(index),
+      values: item.points.map((point) =>
+        point.decode_ms > 0 && point.output_tokens > 0
+          ? point.output_tokens / (point.decode_ms / 1000)
+          : null,
+      ),
+    }));
+    const hitSeries: LineSeries[] = source.map((item, index) => ({
+      key: item.model,
+      label: item.model,
+      color: colorOf(index),
+      values: item.points.map((point) =>
+        point.input_tokens > 0 ? (point.cache_read_tokens / point.input_tokens) * 100 : null,
+      ),
+    }));
+    // 横轴标签：今日每 2 小时一个，近 7 天每天 0 点一个（本地时间）。
+    const tickEvery = bucketSecs === 600 ? 12 : 24;
+    const ticks: LineTick[] = bucketStarts
+      .map((bucketStart, index) => ({ bucketStart, index }))
+      .filter(({ index }) => index % tickEvery === 0)
+      .map(({ bucketStart, index }) => ({
+        index,
+        label: bucketSecs === 600 ? formatClockHM(bucketStart) : formatDateMD(bucketStart),
+      }));
+    return { bucketStarts, bucketSecs, speedSeries, hitSeries, ticks };
+  }, [summary, range]);
 
   const statusSeries: StackedSeries[] = [
     { key: 'ok', label: t('stats.success'), color: STATUS_COLORS.ok },
@@ -390,6 +442,52 @@ export function StatsPage() {
               series={tokenSeries}
               ariaLabel={`${t('stats.tokensTrend')}（${unit}）`}
             />
+          </ChartPanel>
+
+          <ChartPanel
+            title={t('stats.speedSeries')}
+            description={t('stats.speedSeriesDesc', { unit: seriesUnit })}
+          >
+            {modelSeriesData.speedSeries.length === 0 ? (
+              <p className="text-xs text-label-2">{t('stats.seriesEmpty')}</p>
+            ) : (
+              <LineChart
+                testId="chart-speed-series"
+                bucketStarts={modelSeriesData.bucketStarts}
+                series={modelSeriesData.speedSeries}
+                yAxis="auto"
+                formatValue={formatTps}
+                formatTick={formatCompact}
+                ticks={modelSeriesData.ticks}
+                formatBucket={(bucketStart) =>
+                  formatBucketRange(bucketStart, modelSeriesData.bucketSecs)
+                }
+                ariaLabel={t('stats.speedSeries')}
+              />
+            )}
+          </ChartPanel>
+
+          <ChartPanel
+            title={t('stats.hitRateSeries')}
+            description={t('stats.hitRateSeriesDesc', { unit: seriesUnit })}
+          >
+            {modelSeriesData.hitSeries.length === 0 ? (
+              <p className="text-xs text-label-2">{t('stats.seriesEmpty')}</p>
+            ) : (
+              <LineChart
+                testId="chart-hit-series"
+                bucketStarts={modelSeriesData.bucketStarts}
+                series={modelSeriesData.hitSeries}
+                yAxis="percent"
+                formatValue={(value) => `${value.toFixed(1)}%`}
+                formatTick={formatPercentValue}
+                ticks={modelSeriesData.ticks}
+                formatBucket={(bucketStart) =>
+                  formatBucketRange(bucketStart, modelSeriesData.bucketSecs)
+                }
+                ariaLabel={t('stats.hitRateSeries')}
+              />
+            )}
           </ChartPanel>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

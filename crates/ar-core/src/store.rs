@@ -793,9 +793,11 @@ pub struct UsageSummary {
     pub by_model: Vec<UsageAggregate>,
 }
 
-/// 一天的起点（Unix 秒，UTC 零点）。
-pub fn day_start(now: i64) -> i64 {
-    now - now.rem_euclid(86_400)
+/// 一天的起点（Unix 秒）。`tz_offset_secs` 是本地时区相对 UTC 的偏移（UTC+8 传 `28_800`），
+/// 传 0 即 UTC 零点。日边界按该偏移下的本地自然日计算。
+pub fn day_start(now: i64, tz_offset_secs: i64) -> i64 {
+    let local = now + tz_offset_secs;
+    local - local.rem_euclid(86_400) - tz_offset_secs
 }
 
 fn usage_sum(expr: &str) -> String {
@@ -1198,10 +1200,22 @@ mod tests {
     }
 
     #[test]
+    fn day_start_honors_timezone_offset() {
+        // 2026-12-29T23:00Z：UTC+8 下已是本地 2026-12-30 07:00，日起点为本地 12-30 00:00（= 12-29T16:00Z）。
+        assert_eq!(day_start(1_798_585_200, 28_800), 1_798_560_000);
+        // 2026-12-29T15:30Z：UTC+8 下是本地 12-29 23:30，日起点为本地 12-29 00:00（= 12-28T16:00Z）。
+        assert_eq!(day_start(1_798_558_200, 28_800), 1_798_473_600);
+        // 负偏移：2026-12-30T03:00Z 在 UTC-5 下是本地 12-29 22:00，日起点为 12-29T05:00Z。
+        assert_eq!(day_start(1_798_599_600, -18_000), 1_798_520_400);
+        // 偏移 0 即 UTC 零点。
+        assert_eq!(day_start(1_798_585_200, 0), 1_798_502_400);
+    }
+
+    #[test]
     fn usage_aggregation_groups_by_vendor_and_model_within_day() {
         let store = Store::open_in_memory().unwrap();
         let day = 1_700_000_000 - (1_700_000_000 % 86_400);
-        assert_eq!(day_start(1_700_000_000), day);
+        assert_eq!(day_start(1_700_000_000, 0), day);
         let rows = vec![
             log_row(
                 day + 10,

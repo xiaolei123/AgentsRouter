@@ -105,6 +105,9 @@ export function useUsageQuery() {
   return useQuery({ queryKey: KEYS.usage, queryFn: api.todayUsage });
 }
 
+/** 统计数据：停留在统计页时每 60 秒自动刷新一次，离开后停止。 */
+export const STATS_REFETCH_MS = 60_000;
+
 export function useStatsQuery(range: StatsRange, vendorId = 'all', modelId = 'all') {
   return useQuery<StatsSummary>({
     queryKey: KEYS.stats(range, vendorId, modelId),
@@ -115,6 +118,7 @@ export function useStatsQuery(range: StatsRange, vendorId = 'all', modelId = 'al
         modelId === 'all' ? null : modelId,
       ),
     retry: false,
+    refetchInterval: STATS_REFETCH_MS,
   });
 }
 

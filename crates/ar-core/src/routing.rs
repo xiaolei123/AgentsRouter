@@ -265,7 +265,8 @@ fn conflicts_with_vendor_id(snapshot: &ConfigSnapshot, name: &str) -> bool {
     name.split_once('/').is_some_and(|(prefix, _)| snapshot.vendor(prefix).is_some())
 }
 
-/// 生成模型列表端点的内容：公开模型名（含别名）与每个「厂商/模型」条目。
+/// 生成出口模型端点的完整条目集：公开模型名（含别名）与每个「厂商/模型」条目。
+/// 列表端点只输出其中的公开条目；按 id 查询（`GET /v1/models/{id}`）在这个完整集合里找。
 pub fn list_models(snapshot: &ConfigSnapshot, catalog: &ModelCatalog) -> Vec<ListedModel> {
     let mut public: BTreeMap<String, ModelCapabilities> = BTreeMap::new();
     let mut vendor_entries: Vec<ListedModel> = Vec::new();

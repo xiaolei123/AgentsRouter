@@ -6,8 +6,11 @@ import {
   isSelectableTarget,
   registerEditContextMenuHandler,
 } from './desktopGuards';
+import { isMacOS } from '@/lib/window';
 
 vi.mock('@/lib/shell', () => ({ runningInShell: () => true }));
+// 默认不是 macOS（vi.fn() 返回 undefined）；需要时在用例里切到 true。
+vi.mock('@/lib/window', () => ({ isMacOS: vi.fn() }));
 
 let dispose: () => void;
 
@@ -17,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   dispose();
+  vi.mocked(isMacOS).mockReset();
   registerEditContextMenuHandler(null);
   document.body.innerHTML = '';
 });
@@ -94,9 +98,44 @@ describe('desktopGuards 判定函数', () => {
     expect(isBlockedBrowserShortcut({ ...base, key: 'c', code: 'KeyC', ctrlKey: true, target: input })).toBe(false);
     expect(isBlockedBrowserShortcut({ ...base, key: 'a', code: 'KeyA', ctrlKey: true, target: document.body })).toBe(true);
   });
+
+  it('macOS 上放行纯 Cmd+W（系统关闭窗口），其余组合键与非 macOS 行为不变', () => {
+    const base = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+    const mac = { macOs: true };
+    const cmdW = { ...base, key: 'w', code: 'KeyW', metaKey: true };
+    expect(isBlockedBrowserShortcut(cmdW, mac)).toBe(false);
+    // 带 Ctrl / Shift 的 W 组合不是「关闭」，仍拦截；带 Alt 的组合守卫历来就不拦（与变更前一致）。
+    expect(isBlockedBrowserShortcut({ ...cmdW, ctrlKey: true }, mac)).toBe(true);
+    expect(isBlockedBrowserShortcut({ ...cmdW, shiftKey: true }, mac)).toBe(true);
+    expect(isBlockedBrowserShortcut({ ...cmdW, altKey: true }, mac)).toBe(false);
+    expect(isBlockedBrowserShortcut({ ...base, key: 'w', code: 'KeyW', ctrlKey: true }, mac)).toBe(true);
+    // macOS 上 Cmd+R / Cmd+F / Cmd+P 等仍拦截，与变更前一致。
+    expect(isBlockedBrowserShortcut({ ...base, key: 'r', code: 'KeyR', metaKey: true }, mac)).toBe(true);
+    expect(isBlockedBrowserShortcut({ ...base, key: 'f', code: 'KeyF', metaKey: true }, mac)).toBe(true);
+    expect(isBlockedBrowserShortcut({ ...base, key: 'p', code: 'KeyP', metaKey: true }, mac)).toBe(true);
+    // 非 macOS：Ctrl+W 与带 Win 键（metaKey）的 W 都保持拦截（现状）。
+    expect(isBlockedBrowserShortcut(cmdW)).toBe(true);
+    expect(isBlockedBrowserShortcut(cmdW, { macOs: false })).toBe(true);
+    expect(isBlockedBrowserShortcut({ ...base, key: 'w', code: 'KeyW', ctrlKey: true })).toBe(true);
+  });
 });
 
 describe('desktopGuards 全局拦截', () => {
+  it('macOS 上 Cmd+W 不被守卫吞掉，Cmd+R 仍拦截', () => {
+    vi.mocked(isMacOS).mockReturnValue(true);
+    const input = append(document.createElement('input'));
+    const close = pressKey(input, { key: 'w', code: 'KeyW', metaKey: true });
+    expect(close.defaultPrevented).toBe(false);
+    const reload = pressKey(input, { key: 'r', code: 'KeyR', metaKey: true });
+    expect(reload.defaultPrevented).toBe(true);
+  });
+
+  it('非 macOS 上 Ctrl+W 与 Cmd+W 仍被拦截（与变更前一致）', () => {
+    vi.mocked(isMacOS).mockReturnValue(false);
+    const input = append(document.createElement('input'));
+    expect(pressKey(input, { key: 'w', code: 'KeyW', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(pressKey(input, { key: 'w', code: 'KeyW', metaKey: true }).defaultPrevented).toBe(true);
+  });
   it('拦截浏览器快捷键，但输入框内 Ctrl+A 与编辑快捷键正常', () => {
     const input = append(document.createElement('input'));
     const f5 = pressKey(input, { key: 'F5', code: 'F5' });

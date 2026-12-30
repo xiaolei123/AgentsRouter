@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true }));
@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 
 import { App } from '@/App';
 import { EVENT_NAMES } from '@/lib/events';
+import { formatBucketRange, formatDateMD, formatClockHM, localTzOffsetMinutes } from '@/lib/time';
 import { StatsPage } from '@/pages/StatsPage';
 import {
   defaultHandlers,
@@ -135,7 +136,7 @@ describe('StatsPage 统计图表', () => {
     renderWithProviders(<StatsPage />);
     await screen.findByTestId('metric-requests');
     expect(shell.callsOf('usage_stats')).toEqual([
-      { range: 'today', vendorId: null, modelId: null },
+      { range: 'today', vendorId: null, modelId: null, tzOffsetMinutes: localTzOffsetMinutes() },
     ]);
 
     await user.click(screen.getByRole('button', { name: '近 7 天' }));
@@ -144,6 +145,7 @@ describe('StatsPage 统计图表', () => {
         range: '7d',
         vendorId: null,
         modelId: null,
+        tzOffsetMinutes: localTzOffsetMinutes(),
       }),
     );
     await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('9'));
@@ -161,6 +163,7 @@ describe('StatsPage 统计图表', () => {
       range: 'today',
       vendorId: null,
       modelId: null,
+      tzOffsetMinutes: localTzOffsetMinutes(),
     });
   });
 
@@ -194,6 +197,7 @@ describe('StatsPage 统计图表', () => {
         range: 'today',
         vendorId: 'v_a',
         modelId: null,
+        tzOffsetMinutes: localTzOffsetMinutes(),
       }),
     );
     const modelSelect = screen.getByLabelText('模型') as HTMLSelectElement;
@@ -211,6 +215,7 @@ describe('StatsPage 统计图表', () => {
         range: 'today',
         vendorId: 'v_a',
         modelId: 'shared',
+        tzOffsetMinutes: localTzOffsetMinutes(),
       }),
     );
     await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('1'));
@@ -222,6 +227,7 @@ describe('StatsPage 统计图表', () => {
         range: 'today',
         vendorId: 'v_b',
         modelId: null,
+        tzOffsetMinutes: localTzOffsetMinutes(),
       }),
     );
     expect(modelSelect.value).toBe('all');
@@ -276,6 +282,125 @@ describe('StatsPage 统计图表', () => {
       range: statsFixtureToday.range,
       vendorId: null,
       modelId: null,
+      tzOffsetMinutes: localTzOffsetMinutes(),
+    });
+  });
+
+  it('停留在统计页时每 60 秒自动重新取数，离开后停止', async () => {
+    // 假时钟随真实时间推进，便于等待异步渲染；手动快进 60 秒触发定时刷新。
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { unmount } = renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      const before = shell.callsOf('usage_stats').length;
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      await waitFor(() => expect(shell.callsOf('usage_stats').length).toBe(before + 1));
+      expect(shell.callsOf('usage_stats').at(-1)).toEqual({
+        range: 'today',
+        vendorId: null,
+        modelId: null,
+        tzOffsetMinutes: localTzOffsetMinutes(),
+      });
+
+      unmount();
+      const afterUnmount = shell.callsOf('usage_stats').length;
+      await act(async () => {
+        vi.advanceTimersByTime(180_000);
+      });
+      expect(shell.callsOf('usage_stats').length).toBe(afterUnmount);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('按模型时间线', () => {
+    const todayStart = 1_798_243_200;
+    const seriesKeys = (testId: string) =>
+      Array.from(screen.getByTestId(testId).querySelectorAll('[data-testid^="chart-speed-series-series-"]')).map(
+        (node) => node.getAttribute('data-testid'),
+      );
+    const legendOf = (testId: string) =>
+      Array.from(screen.getByTestId(testId).querySelectorAll('ul li')).map((item) => item.textContent);
+
+    it('每个上游模型一条线并带图例；今日为 10 分钟桶、标签为本地时间', async () => {
+      renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      expect(legendOf('chart-speed-series')).toEqual(['shared', 'coding']);
+      expect(legendOf('chart-hit-series')).toEqual(['shared', 'coding']);
+      expect(screen.getByTestId('chart-speed-series-series-shared')).toBeInTheDocument();
+      expect(screen.getByTestId('chart-speed-series-series-coding')).toBeInTheDocument();
+      expect(screen.getByTestId('chart-hit-series-series-shared')).toBeInTheDocument();
+      // 横轴标签每 2 小时一个：00 点对应的本地时刻与 2 小时后的时刻。
+      const svg = screen.getByTestId('chart-speed-series-svg');
+      expect(svg).toHaveTextContent(formatClockHM(todayStart));
+      expect(svg).toHaveTextContent(formatClockHM(todayStart + 2 * 3600));
+      expect(screen.getAllByText(/每 10 分钟一个时间桶/)).toHaveLength(2);
+    });
+
+    it('切换近 7 天后按 1 小时桶、标签为本地日期', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      await user.click(screen.getByRole('button', { name: '近 7 天' }));
+      await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('9'));
+      expect(screen.getAllByText(/每 1 小时一个时间桶/)).toHaveLength(2);
+      expect(screen.getByTestId('chart-hit-series-svg')).toHaveTextContent(
+        formatDateMD(todayStart - 6 * 86_400),
+      );
+      expect(screen.getByTestId('chart-hit-series-svg')).toHaveTextContent(formatDateMD(todayStart));
+    });
+
+    it('鼠标移到时间线上显示该桶起止与各模型数值，无数据的模型显示 —', async () => {
+      renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      const svg = screen.getByTestId('chart-hit-series-svg');
+      svg.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 760, height: 224, right: 760, bottom: 224, x: 0, y: 0 }) as DOMRect;
+      const slot = (760 - 48 - 14) / 144;
+      // 夹具里 shared 在第 60、61 桶有数据（缓存读取 120 / 输入 500 → 24.0%），coding 在第 68 桶。
+      fireEvent.mouseMove(svg, { clientX: Math.round(48 + slot * 60.5) });
+      const tooltip = screen.getByTestId('chart-hit-series-tooltip');
+      expect(tooltip).toHaveTextContent(formatBucketRange(todayStart + 60 * 600, 600));
+      expect(within(tooltip).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+        'shared24.0%',
+        'coding—',
+      ]);
+      // 速度图：第 60 桶 shared 输出 120 tokens、生成耗时 1200 ms → 100.0 tokens/s。
+      const speedSvg = screen.getByTestId('chart-speed-series-svg');
+      speedSvg.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 760, height: 224, right: 760, bottom: 224, x: 0, y: 0 }) as DOMRect;
+      fireEvent.mouseMove(speedSvg, { clientX: Math.round(48 + slot * 60.5) });
+      const speedTooltip = screen.getByTestId('chart-speed-series-tooltip');
+      expect(within(speedTooltip).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+        'shared100.0 tokens/s',
+        'coding—',
+      ]);
+    });
+
+    it('筛选到单个模型后只剩一条线', async () => {
+      const user = userEvent.setup();
+      const onlyShared = { ...statsFixtureToday, requests: 1, model_series: [statsFixtureToday.model_series[0]!] };
+      shell.set('usage_stats', (args) => (args?.modelId === 'shared' ? onlyShared : statsFixtureToday));
+      renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      expect(seriesKeys('chart-speed-series')).toEqual([
+        'chart-speed-series-series-shared',
+        'chart-speed-series-series-coding',
+      ]);
+      await user.selectOptions(screen.getByLabelText('厂商'), 'v_a');
+      await user.selectOptions(screen.getByLabelText('模型'), 'shared');
+      await waitFor(() => expect(screen.getByTestId('metric-requests')).toHaveTextContent('1'));
+      expect(seriesKeys('chart-speed-series')).toEqual(['chart-speed-series-series-shared']);
+    });
+
+    it('范围内没有可按模型统计的请求时，两张时间线显示空状态', async () => {
+      shell.set('usage_stats', () => ({ ...statsFixtureToday, model_series: [] }));
+      renderWithProviders(<StatsPage />);
+      await screen.findByTestId('metric-requests');
+      expect(screen.getAllByText('所选范围内没有可按模型统计的请求。')).toHaveLength(2);
+      expect(screen.queryByTestId('chart-speed-series-svg')).not.toBeInTheDocument();
     });
   });
 });

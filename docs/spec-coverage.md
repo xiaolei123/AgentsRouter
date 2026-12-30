@@ -94,6 +94,7 @@
 | 查看与筛选日志 | 筛选失败请求 | 前端 LogsPage.test「按结果与厂商筛选日志」 |
 | 查看与筛选日志 | 实时追加 | 前端 LogsPage.test「实时追加新请求到列表顶部并刷新当日用量」；Rust IT logging::broadcast_receiver_gets_new_logs_in_order；真机 A-2 |
 | 当日用量汇总 | 按厂商汇总 | Rust store::usage_aggregation_groups_by_vendor_and_model_within_day；前端 LogsPage.test「展示当日用量汇总与日志列表」；真机 A-2 |
+| 当日用量汇总 | 当日按本地时区 | Rust store::day_start_honors_timezone_offset；Rust IT service::today_usage_and_stats_follow_local_day |
 | 可以清空日志 | 清空 | Rust logs::clear_removes_buffered_and_stored_logs；前端 LogsPage.test「清空日志需确认，确认后列表清空且当日用量归零」 |
 | 记录真实首字时间 | 流式请求记录首字时间 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
 | 记录真实首字时间 | 首字前失败或取消为空 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
@@ -268,6 +269,9 @@
 | 目标端点的协议选择 | 没有同协议端点 | Rust routing::endpoint_selection_order |
 | 模型列表端点的呈现规则 | 同时列出两种写法 | Rust routing::model_list_contains_public_names_and_vendor_entries |
 | 模型列表端点的呈现规则 | 隐藏模型 | Rust routing::model_list_hides_hidden_and_non_chat_models；routing::hidden_models_are_not_routable；前端 ModelsPage.test「隐藏与显示模型调用 set_model_override…」 |
+| 模型列表只列公开模型名 | 只列出公开模型名 | Rust IT gateway_http::models_endpoint_supports_both_client_formats_and_single_lookup（列表不含任何带 `/` 的 id） |
+| 模型列表只列公开模型名 | 厂商写法仍可路由与查询 | Rust routing::vendor_pinned_syntax；Rust IT gateway_http::models_endpoint_supports_both_client_formats_and_single_lookup（`GET /v1/models/A/shared` 与 `A%2Fshared`） |
+| 模型列表只列公开模型名 | 隐藏模型 | Rust IT gateway_http::models_list_hides_hidden_model_and_its_vendor_entries；routing::hidden_models_are_not_routable |
 | 未知模型 | 未知模型 | Rust routing::unknown_and_disabled_vendors；IT gateway_http::unknown_model_returns_404_with_model_name；logging::unknown_model_is_logged_as_404 |
 | 停用厂商退出路由 | 停用厂商 | Rust routing::unknown_and_disabled_vendors；routing::alias_with_disabled_vendor_is_skipped；前端 VendorsPage.test「…启用开关」 |
 
@@ -308,6 +312,19 @@
 | 统计页按厂商与模型筛选 | 按厂商与模型筛选 | Rust stats::compute_filtered_narrows_to_vendor_and_upstream_model；Rust IT service::model_speeds_and_filtered_stats_follow_streaming_requests；前端 StatsPage.test「按厂商与模型筛选统计，结果跟随筛选变化」 |
 | 统计页按厂商与模型筛选 | 切换厂商重置模型 | 前端 StatsPage.test「按厂商与模型筛选统计，结果跟随筛选变化」 |
 | 统计页按厂商与模型筛选 | 筛选无结果 | 前端 StatsPage.test「没有请求时显示空状态；加载失败显示错误原因」；Rust stats::unknown_range_and_empty_logs |
+| 统计页按厂商与模型筛选 | 时间线跟随筛选 | Rust stats::model_series_follows_filter_and_sorts_by_requests；前端 StatsPage.test「筛选到单个模型后只剩一条线」 |
+| 按模型的生成速度与缓存命中率时间线 | 今日按 10 分钟分桶并按 token 加权 | Rust stats::model_series_uses_ten_minute_buckets_and_token_weighted_sums；stats::model_series_serializes_bucket_secs_and_points；前端 StatsPage.test「鼠标移到时间线上显示该桶起止与各模型数值…」（速度 100.0 tokens/s） |
+| 按模型的生成速度与缓存命中率时间线 | 近 7 天按小时分桶 | Rust stats::seven_day_model_series_uses_hourly_buckets；前端 StatsPage.test「切换近 7 天后按 1 小时桶、标签为本地日期」 |
+| 按模型的生成速度与缓存命中率时间线 | 空桶断线 | 前端 LineChart.test「空桶处断线：null 两侧的子路径互不相连，不落到基线；孤立点画成点」 |
+| 按模型的生成速度与缓存命中率时间线 | 多模型各一条线 | 前端 StatsPage.test「每个上游模型一条线并带图例；今日为 10 分钟桶、标签为本地时间」；LineChart.test「每个系列一条折线，图例按顺序列出模型…」 |
+| 按模型的生成速度与缓存命中率时间线 | 按上游模型归组 | Rust stats::model_series_follows_filter_and_sorts_by_requests（按 `upstream_model` 归组、无上游模型的失败日志不进时间线） |
+| 时间线悬停读数 | 悬停显示该桶数值 | 前端 LineChart.test「鼠标移动到某位置时显示该桶的十字线与浮层，无数据的模型显示 —」；StatsPage.test「鼠标移到时间线上显示该桶起止与各模型数值…」 |
+| 时间线悬停读数 | 部分模型无数据 | 前端 LineChart.test「鼠标移动到某位置时显示该桶的十字线与浮层，无数据的模型显示 —」；StatsPage.test「鼠标移到时间线上显示该桶起止与各模型数值…」（coding → —） |
+| 时间线悬停读数 | 命中率时间线独立悬停 | 前端 StatsPage.test「鼠标移到时间线上显示该桶起止与各模型数值…」（命中率图 24.0%） |
+| 今日与时间轴按本地时区 | 本地日边界 | Rust store::day_start_honors_timezone_offset；stats::local_day_boundary_uses_tz_offset；Rust IT service::today_usage_and_stats_follow_local_day |
+| 今日与时间轴按本地时区 | 时间标签为本地时间 | Rust stats::labels_follow_local_time；stats::seven_day_labels_follow_local_time；前端 StatsPage.test「每个上游模型一条线并带图例；今日为 10 分钟桶、标签为本地时间」 |
+| 统计页定时刷新 | 可见时定时刷新 | 前端 StatsPage.test「停留在统计页时每 60 秒自动重新取数，离开后停止」（`src/state/queries.ts` 的 `refetchInterval: STATS_REFETCH_MS`） |
+| 统计页定时刷新 | 离开后停止 | 前端 StatsPage.test「停留在统计页时每 60 秒自动重新取数，离开后停止」（卸载后快进 180 秒不再调用） |
 | Token 趋势分段互斥 | 缓存不重复计入 | 前端 StatsPage.test「展示指标卡、请求/Token 趋势…」（Token 趋势堆叠分段） |
 | Token 趋势分段互斥 | 推理不重复计入 | 前端 StatsPage.test「展示指标卡、请求/Token 趋势…」（非推理输出与推理分段） |
 | 统计页指标区完整呈现 | 八项指标齐全 | 前端 StatsPage.test「展示指标卡…」 |
@@ -336,6 +353,10 @@
 | 关闭表单浏览器辅助 | 拼写检查关闭 | 前端 ui.test「默认关闭拼写检查与自动填充，密码字段使用 new-password」；真机走查 |
 | 关闭表单浏览器辅助 | 自动填充关闭 | 前端 ui.test「默认关闭拼写检查…」；真机走查 |
 | 关闭表单浏览器辅助 | 密码字段不回填 | 前端 ui.test「…密码字段使用 new-password」；VendorFormDialog / VendorsPage 密钥输入 `autoComplete="new-password"`；真机走查 |
+| macOS 关闭快捷键等同于关闭按钮 | macOS 上 Cmd+W 隐藏到托盘 | 前端 desktopGuards.test「macOS 上 Cmd+W 不被守卫吞掉，Cmd+R 仍拦截」（守卫放行）；原生链路 `performClose: → CloseRequested → hide()` 需 macOS 真机走查（待归档 `macos-cmd-w-close-to-tray` 任务 2.2） |
+| macOS 关闭快捷键等同于关闭按钮 | Cmd+W 隐藏后仍可唤出 | 复用 `desktop-app/shell`「关闭窗口不退出」的托盘唤出路径；macOS 真机走查 |
+| macOS 关闭快捷键等同于关闭按钮 | 非 macOS 行为不变 | 前端 desktopGuards.test「非 macOS 上 Ctrl+W 与 Cmd+W 仍被拦截（与变更前一致）」 |
+| macOS 关闭快捷键等同于关闭按钮 | macOS 其余拦截不变 | 前端 desktopGuards.test「macOS 上放行纯 Cmd+W（系统关闭窗口），其余组合键与非 macOS 行为不变」 |
 
 ## 汇总
 

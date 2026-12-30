@@ -6,22 +6,23 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-> 当前版本：**v0.2.0** · Windows 10 / 11 x64
+> 当前版本：**v0.3.0** · Windows 10 / 11 x64 · macOS arm64
 
 ## 下载安装
 
-前往 [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest) 下载最新版本，或直接下载 v0.2.0：
+前往 [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest) 下载最新版本，或直接下载 v0.3.0：
 
 | 形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版（推荐） | [AgentsRouter_0.2.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.2.0/AgentsRouter_0.2.0_x64-setup.exe) | 双击安装，按当前用户安装，无需管理员权限；自动创建开始菜单与桌面快捷方式 |
-| 便携版 | [AgentsRouter_0.2.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.2.0/AgentsRouter_0.2.0_x64-portable.zip) | 解压后直接运行 `AgentsRouter.exe`，无需安装 |
+| 安装版（推荐，Windows） | [AgentsRouter_0.3.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-setup.exe) | 双击安装，按当前用户安装，无需管理员权限；自动创建开始菜单与桌面快捷方式 |
+| 便携版（Windows） | [AgentsRouter_0.3.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-portable.zip) | 解压后直接运行 `AgentsRouter.exe`，无需安装 |
+| macOS（arm64） | [AgentsRouter_0.3.0_aarch64.dmg](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_aarch64.dmg) | 拖入「应用程序」；未做公证，首次打开需在「系统设置 → 隐私与安全性」里放行或被拦截时选择「仍要打开」 |
 
-**系统要求**：Windows 10（1809 及以上）或 Windows 11，x64；WebView2 运行时（Windows 11 已内置，Windows 10 如缺少请安装 Microsoft Edge WebView2 Runtime）。
+**系统要求**：Windows 10（1809 及以上）或 Windows 11，x64（需 WebView2 运行时，Windows 11 已内置）；macOS 13+，Apple Silicon（arm64）。
 
 - 安装版与便携版共用同一份数据目录：`%APPDATA%\com.agentsrouter.desktop`。
 - 首次启动自动生成出口访问密钥，并启动本地出口（默认 `http://127.0.0.1:7788`）。
-- 当前安装包未做代码签名，Windows 可能提示「未知发布者」，选择「仍要运行」即可。
+- 当前安装包未做代码签名：Windows 可能提示「未知发布者」，选择「仍要运行」即可；macOS DMG 未做 Apple 公证，首次打开可能被 Gatekeeper 拦截（右键 → 打开，或到「系统设置 → 隐私与安全性」里允许）。
 - 应用以单实例运行：再次启动只会唤出已打开的窗口。
 
 ## 为什么选择 AgentsRouter
@@ -84,7 +85,7 @@ ZCode / Codex / Claude Code / 任意 OpenAI 兼容客户端
 
 - **公开模型名**（如 `deepseek-chat`）：自动聚合所有已启用且提供同名模型的厂商，按厂商优先级依次尝试；
 - **别名**（如 `coding`）：按你定义的有序目标依次尝试，优先于同名模型；
-- **`厂商/模型`**：首段是已配置厂商的 id 时，只向该厂商发起请求（厂商 id 可在日志或出口响应头 `x-agents-router-upstream` 中看到）；
+- **`厂商/模型`**：首段是已配置厂商的 id 时，只向该厂商发起请求（厂商 id 可在日志或出口响应头 `x-agents-router-upstream` 中看到）。这种写法需要直接使用：模型列表端点 `GET /v1/models` 只返回公开模型名与别名，不列出厂商条目（按 id 查询 `GET /v1/models/{厂商/模型}` 仍可用）；
 - 找不到任何可用目标时返回 404，错误信息会写明请求的模型名。
 
 ## 数据与隐私
@@ -137,5 +138,6 @@ node scripts/make-portable.mjs
 
 ## 版本
 
+- **v0.3.0**：统计页新增按模型的生成速度 / 缓存命中率 10 分钟时间线（今日）与小时时间线（近 7 天），悬停显示每个模型在该时间桶的读数；「今日」边界与时间轴改按本地时区，统计页每 60 秒自动刷新；出口 `GET /v1/models` 只返回公开模型名（`厂商/模型` 写法仍可路由、仍可按 id 查询）；macOS 上 Cmd+W 与点击关闭按钮一致（隐藏到托盘、程序坞图标移除）。
 - **v0.2.0**：新增缓存命中率与平均生成速度统计、统计页按厂商 / 模型筛选、模型列表实时速度、真实首字时间、厂商编辑弹窗模型勾选与刷新；关闭浏览器式刷新 / 检查 / 缩放 / 原生右键菜单，输入框提供应用内编辑菜单。
 - **v0.1.0**：首个公开版本，多厂商管理、自动故障转移、三种协议出口与本地用量统计完整可用。

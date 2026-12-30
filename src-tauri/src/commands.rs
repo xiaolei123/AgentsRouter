@@ -293,8 +293,12 @@ pub async fn clear_logs(state: State<'_, AppState>) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub fn today_usage(state: State<'_, AppState>) -> CmdResult<UsageSummary> {
-    Ok(state.service()?.today_usage())
+pub fn today_usage(
+    state: State<'_, AppState>,
+    tz_offset_minutes: Option<i32>,
+) -> CmdResult<UsageSummary> {
+    // 前端传 `-new Date().getTimezoneOffset()`（分钟）；缺省 0 即 UTC。
+    Ok(state.service()?.today_usage_with_tz(tz_offset_minutes.unwrap_or(0)))
 }
 
 #[tauri::command]
@@ -303,8 +307,14 @@ pub fn usage_stats(
     range: String,
     vendor_id: Option<String>,
     model_id: Option<String>,
+    tz_offset_minutes: Option<i32>,
 ) -> CmdResult<StatsSummary> {
-    state.service()?.usage_stats_filtered(&range, vendor_id.as_deref(), model_id.as_deref())
+    state.service()?.usage_stats_filtered_with_tz(
+        &range,
+        vendor_id.as_deref(),
+        model_id.as_deref(),
+        tz_offset_minutes.unwrap_or(0),
+    )
 }
 
 #[tauri::command]

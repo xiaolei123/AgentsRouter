@@ -285,6 +285,26 @@ export interface ProtocolStats {
   tokens: number;
 }
 
+/** 某个上游模型在一个时间桶内的累计量（按模型时间线；比率由前端按现有口径计算）。 */
+export interface ModelSeriesPoint {
+  /** 桶起点（Unix 秒）。 */
+  bucket_start: number;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  /** 生成耗时合计（毫秒；仅符合条件的流式成功请求）。 */
+  decode_ms: number;
+}
+
+/** 按上游模型分组的时间序列；`points` 与横轴一一对应，没有请求的桶各字段为 0。 */
+export interface ModelSeries {
+  /** 上游模型名。 */
+  model: string;
+  points: ModelSeriesPoint[];
+}
+
 export interface StatsSummary {
   range: StatsRange;
   since: number;
@@ -303,6 +323,10 @@ export interface StatsSummary {
   avg_first_token_ms: number | null;
   avg_total_ms: number | null;
   timeline: StatsPoint[];
+  /** 按模型时间线的桶宽（秒）：今日 600，近 7 天 3600。 */
+  bucket_secs: number;
+  /** 按上游模型分组的时间线（请求量降序）。 */
+  model_series: ModelSeries[];
   by_vendor: StatsBreakdown[];
   by_model: StatsBreakdown[];
   by_protocol: ProtocolStats[];
