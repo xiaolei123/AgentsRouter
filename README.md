@@ -6,6 +6,10 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
+<p align="center">
+  <img src="docs/assets/architecture-flow.svg" alt="任意 Agent 工具以任意协议接入 AgentsRouter 本地出口，自动转换协议并按厂商优先级路由与回退" width="100%">
+</p>
+
 > 当前版本：**v0.3.0** · Windows 10 / 11 x64 · macOS arm64
 
 ## 下载安装
@@ -39,7 +43,8 @@
 ## 工作方式
 
 ```text
-ZCode / Codex / Claude Code / 任意 OpenAI 兼容客户端
+任意 Agent 工具（Claude Code / Codex / ZCode / 通用客户端）
+   Anthropic Messages · OpenAI Responses · OpenAI Chat Completions
                          │  http://127.0.0.1:7788
                          ▼
                  AgentsRouter 本地出口
@@ -47,6 +52,7 @@ ZCode / Codex / Claude Code / 任意 OpenAI 兼容客户端
           │
    ┌──────┼──────────┐
  厂商 A  厂商 B    厂商 C   （按优先级依次尝试，失败自动回退）
+   协议之间自动转换：客户端说 Messages，上游只认 Chat Completions 也能通
 ```
 
 ## 快速开始

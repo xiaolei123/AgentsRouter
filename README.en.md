@@ -6,6 +6,10 @@ Connect Zhipu, DeepSeek, OpenAI, Anthropic, Gemini and more behind a single loca
 
 [English](README.en.md) | [简体中文](README.md)
 
+<p align="center">
+  <img src="docs/assets/architecture-flow.en.svg" alt="Any agent tool connects to the AgentsRouter local outlet with any protocol; protocols are converted and requests are routed by provider priority with automatic failover" width="100%">
+</p>
+
 > Current version: **v0.3.0** · Windows 10 / 11 x64 · macOS arm64
 
 ## Download
@@ -39,7 +43,8 @@ Get the latest build from [Releases](https://github.com/xiaolei123/AgentsRouter/
 ## How it works
 
 ```text
-ZCode / Codex / Claude Code / any OpenAI-compatible client
+Any agent tool (Claude Code / Codex / ZCode / any compatible client)
+   Anthropic Messages · OpenAI Responses · OpenAI Chat Completions
                          │  http://127.0.0.1:7788
                          ▼
                 AgentsRouter local outlet
@@ -47,6 +52,7 @@ ZCode / Codex / Claude Code / any OpenAI-compatible client
           │
    ┌──────┼──────────┐
 Provider A  Provider B  Provider C   (tried in priority order, falling back automatically)
+   Protocols are converted automatically: a Messages client reaches a Chat Completions-only provider
 ```
 
 ## Quick start
