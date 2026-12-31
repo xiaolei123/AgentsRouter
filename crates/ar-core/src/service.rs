@@ -191,7 +191,7 @@ pub enum ServiceEvent {
         issues: Vec<ScopeReport>,
     },
     /// 新的请求日志已落库。
-    LogAppended(RequestLog),
+    LogAppended(Box<RequestLog>),
     /// 模型发现进度。
     DiscoveryProgress(DiscoveryProgress),
 }
@@ -221,6 +221,39 @@ pub struct ModelView {
     pub vision: Option<bool>,
     /// 是否支持推理。
     pub reasoning: Option<bool>,
+}
+
+/// 上游请求 ID 探测的结果：展示实际发往上游的请求、收到的响应与识别结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpstreamIdProbe {
+    /// 使用的协议端点。
+    pub protocol: Protocol,
+    /// 请求方法（固定 POST）。
+    pub method: String,
+    /// 上游地址。
+    pub url: String,
+    /// 发往上游的请求头（值已脱敏/截断）。
+    pub request_headers: Vec<(String, String)>,
+    /// 发往上游的请求体（格式化后的 JSON 文本）。
+    pub request_body: String,
+    /// 上游 HTTP 状态码；连接失败时为 0。
+    pub status: u16,
+    /// 收到的响应头（值已脱敏/截断）。
+    pub response_headers: Vec<(String, String)>,
+    /// 收到的响应体（格式化后的文本，可能被截断）。
+    pub response_body: String,
+    /// 响应体是否被截断。
+    pub response_body_truncated: bool,
+    /// 识别到的上游请求 ID。
+    pub detected_upstream_request_id: Option<String>,
+    /// 识别来源。
+    pub upstream_id_source: Option<String>,
+    /// 未识别时的候选字段快照。
+    pub candidates: Vec<crate::logs::UpstreamIdCandidate>,
+    /// 当前该厂商该协议已保存的规则路径。
+    pub rule: Vec<String>,
+    /// 连接/请求失败的说明（有的话）。
+    pub error: Option<String>,
 }
 
 /// 路由总览里的厂商简表。
@@ -365,7 +398,7 @@ impl Service {
             let health = Arc::clone(&health);
             tokio::spawn(async move {
                 while let Ok(log) = rx.recv().await {
-                    let _ = events.send(ServiceEvent::LogAppended(log));
+                    let _ = events.send(ServiceEvent::LogAppended(Box::new(log)));
                     let issues = health.active_issues();
                     if !issues.is_empty() {
                         let _ = events.send(ServiceEvent::HealthChanged { issues });
@@ -978,6 +1011,231 @@ impl Service {
         recent_logs(&self.store, limit).unwrap_or_default()
     }
 
+    /// 分页读取请求日志（新的在前），可按结果与厂商筛选；`session_key` 为 `Some` 时只看该会话。
+    pub fn recent_logs_page(
+        &self,
+        limit: usize,
+        offset: usize,
+        ok: Option<bool>,
+        vendor_id: Option<&str>,
+        session_key: Option<&str>,
+    ) -> Result<crate::logs::LogPage, ServiceError> {
+        crate::logs::recent_logs_page_in_session(
+            &self.store,
+            limit.max(1),
+            offset,
+            ok,
+            vendor_id,
+            session_key,
+        )
+        .map_err(|error| ServiceError::new("store", format!("读取请求日志失败: {error}")))
+    }
+
+    /// 按会话聚合分页读取日志：先按结果/厂商筛选，再按会话分组。
+    pub fn log_sessions_page(
+        &self,
+        limit: usize,
+        offset: usize,
+        ok: Option<bool>,
+        vendor_id: Option<&str>,
+    ) -> Result<crate::logs::LogSessionPage, ServiceError> {
+        crate::logs::log_sessions_page(&self.store, limit.max(1), offset, ok, vendor_id)
+            .map_err(|error| ServiceError::new("store", format!("读取会话日志失败: {error}")))
+    }
+
+    /// 矫正某条日志某次尝试的上游请求 ID（只改当前这一条）。
+    pub fn update_attempt_request_id(
+        &self,
+        log_id: i64,
+        attempt_index: usize,
+        value: Option<&str>,
+        source: Option<&str>,
+    ) -> Result<(), ServiceError> {
+        self.store
+            .update_attempt_request_id(log_id, attempt_index, value, source)
+            .map_err(|error| ServiceError::new("store", error.to_string()))?;
+        Ok(())
+    }
+
+    /// 向某厂商某模型发一次最小请求，返回发出去的请求、收到的响应与上游请求 ID 识别结果。
+    ///
+    /// 用于模型页的「上游请求 ID」面板：不影响路由、健康状态与请求日志。
+    pub async fn probe_upstream_id(
+        &self,
+        vendor_id: &str,
+        model_id: &str,
+        protocol: Protocol,
+    ) -> Result<UpstreamIdProbe, ServiceError> {
+        let snapshot = self.config.snapshot();
+        let vendor = snapshot.vendor(vendor_id).cloned().ok_or_else(|| {
+            ServiceError::new("vendor_not_found", format!("找不到厂商: {vendor_id}"))
+        })?;
+        let model_id = model_id.trim();
+        if model_id.is_empty() {
+            return Err(ServiceError::new("invalid", "模型名不能为空"));
+        }
+        let url = vendor.endpoint_url(protocol).ok_or_else(|| {
+            ServiceError::new(
+                "endpoint_missing",
+                format!("厂商「{}」没有配置 {} 端点", vendor.name, protocol.label()),
+            )
+        })?;
+        let rule =
+            vendor.quirks.request_id_rules.get(protocol.as_str()).cloned().unwrap_or_default();
+        let redactor = crate::redact::Redactor::from_snapshot(&snapshot);
+
+        // 构造最小的请求体（与它实际发出时一样，带厂商方言开关）。
+        let mut ir = crate::ir::ChatRequest::new(model_id);
+        ir.items.push(crate::ir::InputItem::message(crate::ir::Role::User, "ping"));
+        ir.output.max_tokens = Some(16);
+        ir.stream = false;
+        let catalog = self.catalog.snapshot();
+        let caps = routing::capabilities_for(&snapshot, &catalog, &vendor.id, model_id);
+        let upstream_ctx = crate::protocol::common::UpstreamContext {
+            vendor_id: &vendor.id,
+            upstream_model: model_id,
+            reasoning_style: vendor.quirks.reasoning_style,
+            max_output_tokens: caps.max_output_tokens,
+            developer_role: vendor.quirks.developer_role,
+            stream_options: false,
+            echo_reasoning_content: vendor.quirks.echo_reasoning_content,
+        };
+        let mut losses = Vec::new();
+        let body =
+            crate::protocol::convert::build_request(protocol, &ir, &upstream_ctx, &mut losses)
+                .map_err(|error| ServiceError::new("invalid", error.to_string()))?;
+        let request_body = serde_json::to_string_pretty(&body).unwrap_or_else(|_| body.to_string());
+
+        // 展示用的请求头：与实际发出的认证头、anthropic-version 与附加头一致；密钥只显示掩码。
+        let mut request_headers: Vec<(String, String)> =
+            vec![("content-type".to_owned(), "application/json".to_owned())];
+        match protocol {
+            Protocol::Messages => {
+                if vendor.quirks.bearer_auth {
+                    request_headers.push((
+                        "authorization".to_owned(),
+                        format!("Bearer ***{}", vendor.masked_key()),
+                    ));
+                } else {
+                    request_headers
+                        .push(("x-api-key".to_owned(), format!("***{}", vendor.masked_key())));
+                }
+                request_headers.push((
+                    "anthropic-version".to_owned(),
+                    crate::upstream::models::ANTHROPIC_VERSION.to_owned(),
+                ));
+            }
+            Protocol::ChatCompletions | Protocol::Responses => {
+                if !vendor.api_key.trim().is_empty() {
+                    request_headers.push((
+                        "authorization".to_owned(),
+                        format!("Bearer ***{}", vendor.masked_key()),
+                    ));
+                }
+            }
+        }
+        for (name, value) in &vendor.quirks.extra_headers {
+            request_headers.push((name.clone(), truncate(&redactor.redact(value), 200)));
+        }
+        request_headers.sort();
+
+        let built = self
+            .clients
+            .client_for(&vendor)
+            .map_err(|error| ServiceError::new("io", format!("构建厂商客户端失败: {error}")))?;
+        let request = crate::upstream::models::apply_auth(
+            built.client.post(&url).header("content-type", "application/json"),
+            &vendor,
+            protocol,
+        );
+        let request = request.json(&body);
+        let mut capture = crate::upstream_id::UpstreamIdCapture::new(&rule);
+        let timeouts = Timeouts::from_config(&vendor.timeouts);
+        let response =
+            match crate::upstream::transport::send(request, &timeouts, built.has_proxy).await {
+                Ok(response) => response,
+                Err(error) => {
+                    return Ok(UpstreamIdProbe {
+                        protocol,
+                        method: "POST".to_owned(),
+                        url,
+                        request_headers,
+                        request_body,
+                        status: 0,
+                        response_headers: Vec::new(),
+                        response_body: String::new(),
+                        response_body_truncated: false,
+                        detected_upstream_request_id: None,
+                        upstream_id_source: None,
+                        candidates: Vec::new(),
+                        rule,
+                        error: Some(format!("{error}")),
+                    });
+                }
+            };
+        let status = response.status;
+        let headers = response.headers.clone();
+        let mut response_headers: Vec<(String, String)> = headers
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    truncate(&redactor.redact(value.to_str().unwrap_or("").trim()), 300),
+                )
+            })
+            .collect();
+        response_headers.sort();
+        capture.capture_headers(&headers, &redactor);
+        let bytes = response.read_to_end(256 * 1024).await.unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if let Ok(json) = serde_json::from_str::<Value>(&text) {
+            capture.capture_body(&json, &redactor);
+        }
+        let (response_body, truncated) = pretty_response(&text, 32_000);
+        let result = capture.finalize();
+        Ok(UpstreamIdProbe {
+            protocol,
+            method: "POST".to_owned(),
+            url,
+            request_headers,
+            request_body,
+            status,
+            response_headers,
+            response_body,
+            response_body_truncated: truncated,
+            detected_upstream_request_id: result.id,
+            upstream_id_source: result.source,
+            candidates: result.candidates,
+            rule,
+            error: None,
+        })
+    }
+
+    /// 保存某厂商某协议的上游请求 ID 提取规则；空规则恢复为自动识别。
+    pub fn set_request_id_rule(
+        &self,
+        vendor_id: &str,
+        protocol: Protocol,
+        rule: &[String],
+    ) -> Result<Vendor, ServiceError> {
+        let mut vendor = self.config.snapshot().vendor(vendor_id).cloned().ok_or_else(|| {
+            ServiceError::new("vendor_not_found", format!("找不到厂商: {vendor_id}"))
+        })?;
+        for path in rule {
+            crate::config::validate_request_id_path(path)?;
+        }
+        let key = protocol.as_str().to_owned();
+        if rule.is_empty() {
+            vendor.quirks.request_id_rules.remove(&key);
+        } else {
+            vendor.quirks.request_id_rules.insert(key, rule.to_vec());
+        }
+        crate::config::validate_request_id_rules(&vendor.quirks.request_id_rules)?;
+        self.store.save_vendor(&vendor, now_secs() as i64)?;
+        self.config.reload(&self.store)?;
+        Ok(vendor)
+    }
+
     /// 清空请求日志。
     pub async fn clear_logs(&self) -> Result<(), ServiceError> {
         self.logs.clear().await?;
@@ -1029,6 +1287,25 @@ impl Service {
             model_id: model_id.map(str::to_owned).filter(|value| !value.is_empty()),
         };
         stats::compute_filtered(&logs, range, now, &filter, i64::from(tz_offset_minutes) * 60)
+            .map_err(|message| ServiceError::new("invalid", message))
+    }
+
+    /// 自定义时间窗口的统计：`since` / `until` 为 Unix 秒（含起点、不含终点）。
+    pub fn usage_stats_custom(
+        &self,
+        since: i64,
+        until: i64,
+        vendor_id: Option<&str>,
+        model_id: Option<&str>,
+        tz_offset_minutes: i32,
+    ) -> Result<StatsSummary, ServiceError> {
+        let logs = recent_logs(&self.store, crate::logs::MAX_ROWS as usize)
+            .map_err(|error| ServiceError::new("store", format!("读取请求日志失败: {error}")))?;
+        let filter = stats::StatsFilter {
+            vendor_id: vendor_id.map(str::to_owned).filter(|value| !value.is_empty()),
+            model_id: model_id.map(str::to_owned).filter(|value| !value.is_empty()),
+        };
+        stats::compute_custom(&logs, since, until, &filter, i64::from(tz_offset_minutes) * 60)
             .map_err(|message| ServiceError::new("invalid", message))
     }
 
@@ -1171,6 +1448,23 @@ impl Service {
             elapsed_ms: started.elapsed().as_millis() as u64,
             attempts,
         })
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    crate::redact::truncate_chars(text, max_chars)
+}
+
+/// 响应体转成展示文本（JSON 格式化）；过长时截断并标记。
+fn pretty_response(text: &str, max_chars: usize) -> (String, bool) {
+    let display = match serde_json::from_str::<Value>(text) {
+        Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_owned()),
+        Err(_) => text.to_owned(),
+    };
+    if display.chars().count() <= max_chars {
+        (display, false)
+    } else {
+        (crate::redact::truncate_chars(&display, max_chars), true)
     }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cpu, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Cpu, Plus, SlidersHorizontal, Trash2, Waypoints } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, SectionTitle } from '@/components/ui/Card';
@@ -16,10 +16,14 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatTokens, formatTps } from '@/lib/format';
 import {
+  PROTOCOLS,
   emptyOverride,
+  protocolLabel,
   type ModelOverride,
   type ModelSpeedView,
   type ModelView,
+  type Protocol,
+  type UpstreamIdProbe,
   type Vendor,
 } from '@/lib/types';
 import {
@@ -89,6 +93,7 @@ export function ModelsPage() {
   const [manualOpen, setManualOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ModelView | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelView | null>(null);
+  const [probeTarget, setProbeTarget] = useState<ModelView | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -219,6 +224,17 @@ export function ModelsPage() {
                 </div>
 
                 <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 lg:col-start-7 lg:row-start-1">
+                  <Tip content={t('models.upstreamIdAction')}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
+                      aria-label={`${t('models.upstreamIdAction')} ${model.model_id}（${model.vendor_name}）`}
+                      onClick={() => setProbeTarget(model)}
+                    >
+                      <Waypoints aria-hidden />
+                    </Button>
+                  </Tip>
                   <Tip content={t('models.editCaps')}>
                     <Button
                       variant="ghost"
@@ -293,6 +309,17 @@ export function ModelsPage() {
           refreshModels();
         }}
       />
+
+      {probeTarget ? (
+        <UpstreamIdDialog
+          key={`${probeTarget.vendor_id}/${probeTarget.model_id}`}
+          model={probeTarget}
+          protocols={(vendors.find((vendor) => vendor.id === probeTarget.vendor_id)?.endpoints ?? []).map(
+            (endpoint) => endpoint.protocol,
+          )}
+          onClose={() => setProbeTarget(null)}
+        />
+      ) : null}
 
       {editTarget ? (
         <CapabilityDialog
@@ -591,6 +618,222 @@ function CapabilityDialog({ model, onClose, onSaved }: CapabilityDialogProps) {
           </Button>
           <Button variant="primary" loading={busy} onClick={() => void save()}>
             {t('common.save')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UpstreamIdDialog({
+  model,
+  protocols,
+  onClose,
+}: {
+  model: ModelView;
+  protocols: Protocol[];
+  onClose: () => void;
+}) {
+  const availableProtocols = protocols.length > 0 ? protocols : PROTOCOLS;
+  const [protocol, setProtocol] = useState<Protocol>(availableProtocols[0]!);
+  const [probe, setProbe] = useState<UpstreamIdProbe | null>(null);
+  const [rule, setRule] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const send = async (nextProtocol: Protocol = protocol) => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const result = await api.probeUpstreamId(model.vendor_id, model.model_id, nextProtocol);
+      setProbe(result);
+      setRule(result.rule.join(', '));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 打开面板即默认发一次请求。
+  useEffect(() => {
+    void send(protocol);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveRule = async () => {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const paths = rule
+        .split(/[\n,]+/)
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
+      await api.setRequestIdRule(model.vendor_id, protocol, paths);
+      setSaved(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent size="lg">
+        <DialogHeader
+          title={t('models.upstreamIdTitle', { model: model.model_id })}
+          description={t('models.upstreamIdDesc', {
+            vendor: model.vendor_name,
+            protocol: protocolLabel(protocol),
+          })}
+        />
+        <div className="space-y-4 text-xs" data-testid="upstream-id-dialog">
+          <div className="flex flex-wrap items-end gap-2">
+            <Field htmlFor="upstream-id-protocol" label="协议">
+              <NativeSelect
+                id="upstream-id-protocol"
+                value={protocol}
+                onChange={(event) => {
+                  const next = event.target.value as Protocol;
+                  setProtocol(next);
+                  void send(next);
+                }}
+              >
+                {availableProtocols.map((item) => (
+                  <option key={item} value={item}>
+                    {protocolLabel(item)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Button variant="secondary" size="sm" loading={busy} onClick={() => void send()}>
+              {busy ? t('models.upstreamIdSending') : probe ? t('models.upstreamIdResend') : t('models.upstreamIdSend')}
+            </Button>
+          </div>
+
+          {error ? (
+            <Notice tone="danger" role="alert" className="select-text">
+              {error}
+            </Notice>
+          ) : null}
+
+          {probe ? (
+            <>
+              <section className="space-y-1.5 rounded-[8px] border border-separator bg-fill p-3">
+                <p className="font-semibold text-label-2">
+                  {t('models.upstreamIdRequest')} · {probe.method} {probe.url}
+                </p>
+                <div>
+                  <p className="mb-1 text-label-2">{t('models.upstreamIdHeaders')}</p>
+                  <pre className="max-h-40 overflow-auto rounded-[6px] bg-separator/40 p-2 font-mono text-[11px] leading-relaxed select-text whitespace-pre-wrap break-all">
+                    {probe.request_headers.map(([name, value]) => `${name}: ${value}`).join('\n')}
+                  </pre>
+                </div>
+                <div>
+                  <p className="mb-1 text-label-2">{t('models.upstreamIdBody')}</p>
+                  <pre
+                    data-testid="upstream-id-request-body"
+                    className="max-h-56 overflow-auto rounded-[6px] bg-separator/40 p-2 font-mono text-[11px] leading-relaxed select-text whitespace-pre-wrap break-all"
+                  >
+                    {probe.request_body}
+                  </pre>
+                </div>
+              </section>
+
+              <section className="space-y-1.5 rounded-[8px] border border-separator bg-fill p-3">
+                <p className="font-semibold text-label-2">
+                  {t('models.upstreamIdResponse')}
+                  {probe.status > 0 ? ` · HTTP ${probe.status}` : ''}
+                </p>
+                {probe.error ? (
+                  <Notice tone="danger" className="select-text">
+                    {t('models.upstreamIdError')}：{probe.error}
+                  </Notice>
+                ) : null}
+                <div>
+                  <p className="mb-1 text-label-2">{t('models.upstreamIdResponseHeaders')}</p>
+                  <pre className="max-h-48 overflow-auto rounded-[6px] bg-separator/40 p-2 font-mono text-[11px] leading-relaxed select-text whitespace-pre-wrap break-all">
+                    {probe.response_headers.map(([name, value]) => `${name}: ${value}`).join('\n')}
+                  </pre>
+                </div>
+                <div>
+                  <p className="mb-1 text-label-2">
+                    {t('models.upstreamIdResponseBody')}
+                    {probe.response_body_truncated ? ` ${t('models.upstreamIdTruncated')}` : ''}
+                  </p>
+                  <pre
+                    data-testid="upstream-id-response-body"
+                    className="max-h-72 overflow-auto rounded-[6px] bg-separator/40 p-2 font-mono text-[11px] leading-relaxed select-text whitespace-pre-wrap break-all"
+                  >
+                    {probe.response_body || '—'}
+                  </pre>
+                </div>
+              </section>
+
+              <section className="space-y-1.5">
+                <p className="font-semibold text-label-2">{t('models.upstreamIdDetected')}</p>
+                {probe.detected_upstream_request_id ? (
+                  <p className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-label select-text">{probe.detected_upstream_request_id}</span>
+                    {probe.upstream_id_source ? (
+                      <Badge tone="info">{probe.upstream_id_source}</Badge>
+                    ) : null}
+                  </p>
+                ) : (
+                  <p className="text-label-2">{t('models.upstreamIdDetectedNone')}</p>
+                )}
+                {probe.candidates.length > 0 ? (
+                  <div>
+                    <p className="mb-1 text-label-2">{t('models.upstreamIdCandidates')}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {probe.candidates.map((candidate) => (
+                        <button
+                          key={candidate.source}
+                          type="button"
+                          className="rounded-[6px] border border-separator material-control px-2 py-1 font-mono text-[11px] text-label hover:border-separator-strong"
+                          onClick={() => setRule(candidate.source)}
+                        >
+                          {candidate.source} = {candidate.value}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            </>
+          ) : null}
+
+          <section className="space-y-1.5 border-t border-separator pt-3">
+            <Field htmlFor="upstream-id-rule" label={t('models.upstreamIdRule')} hint={t('models.upstreamIdRuleHint')}>
+              <Input
+                id="upstream-id-rule"
+                value={rule}
+                spellCheck={false}
+                placeholder="header:x-request-id, body:$.id"
+                onChange={(event) => {
+                  setRule(event.target.value);
+                  setSaved(false);
+                }}
+              />
+            </Field>
+            {saved ? (
+              <p className="text-xs text-success" role="status">
+                {t('models.upstreamIdSaved')}
+              </p>
+            ) : null}
+          </section>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
+            {t('common.close')}
+          </Button>
+          <Button variant="primary" loading={saving} onClick={() => void saveRule()}>
+            {t('models.upstreamIdSave')}
           </Button>
         </DialogFooter>
       </DialogContent>

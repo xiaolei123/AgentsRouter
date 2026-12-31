@@ -172,6 +172,13 @@ pub enum Step {
     Disconnect,
     /// 返回 200 响应头后一直挂着，直到客户端断开。
     Stall,
+    /// 给下一步的响应追加响应头。
+    WithHeaders {
+        /// 追加的响应头。
+        headers: Vec<(String, String)>,
+        /// 实际响应。
+        then: Box<Step>,
+    },
 }
 
 impl Step {
@@ -193,6 +200,17 @@ impl Step {
     /// SSE 响应。
     pub fn sse(frames: Vec<SseFrame>) -> Self {
         Self::Sse { frames, delay: Duration::ZERO }
+    }
+
+    /// 给响应追加自定义响应头。
+    pub fn with_headers(
+        self,
+        headers: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        Self::WithHeaders {
+            headers: headers.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+            then: Box::new(self),
+        }
     }
 
     /// 收到请求后先等待。
@@ -379,13 +397,29 @@ type FrameStream = Result<Bytes, io::Error>;
 
 async fn respond(mut step: Step) -> Response {
     // 先把"先等待再执行"的包装层层剥开，避免 async 递归。
+    let mut extra_headers: Vec<(String, String)> = Vec::new();
     loop {
         match step {
             Step::Delay { duration, then } => {
                 tokio::time::sleep(duration).await;
                 step = *then;
             }
-            other => return respond_inner(other).await,
+            Step::WithHeaders { headers, then } => {
+                extra_headers.extend(headers);
+                step = *then;
+            }
+            other => {
+                let mut response = respond_inner(other).await;
+                for (name, value) in extra_headers {
+                    if let (Ok(name), Ok(value)) = (
+                        http::HeaderName::from_bytes(name.as_bytes()),
+                        http::HeaderValue::from_str(&value),
+                    ) {
+                        response.headers_mut().insert(name, value);
+                    }
+                }
+                return response;
+            }
         }
     }
 }
@@ -431,6 +465,7 @@ async fn respond_inner(step: Step) -> Response {
         })),
         Step::Stall => streaming(stream::pending::<FrameStream>()),
         Step::Delay { .. } => unreachable!("respond 已经剥开 Delay"),
+        Step::WithHeaders { .. } => unreachable!("respond 已经剥开 WithHeaders"),
     }
 }
 

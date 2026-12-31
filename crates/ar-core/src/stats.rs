@@ -207,6 +207,12 @@ fn utc_ymd(ts: i64) -> (i64, i64, i64) {
     (y, m, d)
 }
 
+fn local_ymdhm(ts: i64) -> (i64, i64, i64, i64, i64) {
+    let (y, m, d) = utc_ymd(ts);
+    let secs = ts.rem_euclid(DAY_SECS);
+    (y, m, d, secs / 3_600, (secs % 3_600) / 60)
+}
+
 fn new_point(label: String, bucket_start: i64) -> StatsPoint {
     StatsPoint {
         label,
@@ -358,30 +364,67 @@ pub fn compute_filtered(
     filter: &StatsFilter,
     tz_offset_secs: i64,
 ) -> Result<StatsSummary, String> {
-    let (since, until, hourly) = match range {
+    let (since, until) = match range {
         RANGE_TODAY => {
             let start = day_start(now, tz_offset_secs);
-            (start, start + DAY_SECS, true)
+            (start, start + DAY_SECS)
         }
         RANGE_7D => {
             let start = day_start(now, tz_offset_secs) - 6 * DAY_SECS;
-            (start, start + 7 * DAY_SECS, false)
+            (start, start + 7 * DAY_SECS)
         }
         other => {
-            return Err(format!("不支持的统计范围: {other}（可选 today、7d）"));
+            return Err(format!("不支持的统计范围: {other}（可选 today、7d 或 custom）"));
         }
     };
+    compute_window(logs, range, since, until, filter, tz_offset_secs)
+}
 
-    // 按模型时间线的桶宽：今日 10 分钟，近 7 天 1 小时。
+/// 自定义时间窗口：`since` / `until` 是 Unix 秒（含起点、不含终点），
+/// 日边界与标签按 `tz_offset_secs` 计算。单日窗口使用小时桶，跨多日使用天桶。
+pub fn compute_custom(
+    logs: &[RequestLog],
+    since: i64,
+    until: i64,
+    filter: &StatsFilter,
+    tz_offset_secs: i64,
+) -> Result<StatsSummary, String> {
+    if until <= since {
+        return Err("结束日期必须晚于开始日期".to_owned());
+    }
+    if until - since > 366 * DAY_SECS {
+        return Err("统计时间范围最多 366 天".to_owned());
+    }
+    compute_window(logs, "custom", since, until, filter, tz_offset_secs)
+}
+
+fn compute_window(
+    logs: &[RequestLog],
+    range: &str,
+    since: i64,
+    until: i64,
+    filter: &StatsFilter,
+    tz_offset_secs: i64,
+) -> Result<StatsSummary, String> {
+    let hourly = until - since <= DAY_SECS;
+    // 按模型时间线的桶宽：单日 10 分钟，多日 1 小时。
     let bucket_secs = if hourly { TEN_MIN_SECS } else { HOUR_SECS };
-    let series_len = ((until - since) / bucket_secs) as usize;
+    let series_len = ((until - since) / bucket_secs).max(1) as usize;
 
     let mut timeline: Vec<StatsPoint> = if hourly {
-        (0..24).map(|hour| new_point(format!("{hour:02}:00"), since + hour * HOUR_SECS)).collect()
+        let hours = ((until - since) / HOUR_SECS).max(1) as usize;
+        (0..hours)
+            .map(|hour| {
+                let start = since + hour as i64 * HOUR_SECS;
+                let (_, _, _, h, m) = local_ymdhm(start + tz_offset_secs);
+                new_point(format!("{h:02}:{m:02}"), start)
+            })
+            .collect()
     } else {
-        (0..7)
+        let days = ((until - since) / DAY_SECS).max(1) as usize;
+        (0..days)
             .map(|day| {
-                let start = since + day * DAY_SECS;
+                let start = since + day as i64 * DAY_SECS;
                 let (_, month, date) = utc_ymd(start + tz_offset_secs);
                 new_point(format!("{month:02}-{date:02}"), start)
             })
@@ -409,9 +452,9 @@ pub fn compute_filtered(
         }
         let failover = log.attempts.len() > 1;
         let index = if hourly {
-            ((log.ts - since) / HOUR_SECS).clamp(0, 23) as usize
+            ((log.ts - since) / HOUR_SECS).clamp(0, timeline.len() as i64 - 1) as usize
         } else {
-            ((log.ts - since) / DAY_SECS).clamp(0, 6) as usize
+            ((log.ts - since) / DAY_SECS).clamp(0, timeline.len() as i64 - 1) as usize
         };
         let decode_ms = decode_ms_of(log).unwrap_or(0);
         let tokens = add_to_point(&mut timeline[index], log, failover, decode_ms);
@@ -562,6 +605,9 @@ mod tests {
                 first_byte_ms: Some(50),
                 replayed: false,
                 message: None,
+                upstream_request_id: None,
+                upstream_id_source: None,
+                upstream_id_candidates: Vec::new(),
             })
             .collect();
         RequestLog {
@@ -582,6 +628,8 @@ mod tests {
             losses: Vec::new(),
             attempts,
             error: None,
+            request_id: None,
+            session_key: None,
         }
     }
 
@@ -804,6 +852,71 @@ mod tests {
         assert_eq!(stats.timeline[0].bucket_start, stats.since);
         assert_eq!(stats.timeline[6].bucket_start, today);
         assert!(stats.timeline[1..5].iter().all(|point| point.requests == 0));
+    }
+
+    #[test]
+    fn custom_window_supports_single_day_hours_and_multi_day_buckets() {
+        let day = 1_766_800_000 - (1_766_800_000 % DAY_SECS);
+        // 单日窗口（某一天的 0 点起 24 小时）：小时桶、标签按本地时区。
+        let logs = vec![
+            log(
+                day + 3_600 + 10,
+                Protocol::Messages,
+                "m1",
+                true,
+                Some("A"),
+                Some((10, 5)),
+                vec![(None, Some(200))],
+                false,
+            ),
+            log(
+                day + 5 * 3_600 + 10,
+                Protocol::Messages,
+                "m1",
+                false,
+                Some("A"),
+                None,
+                vec![],
+                false,
+            ),
+            // 窗口外。
+            log(
+                day - 10,
+                Protocol::Messages,
+                "m1",
+                true,
+                Some("A"),
+                Some((99, 99)),
+                vec![(None, Some(200))],
+                false,
+            ),
+        ];
+        let stats = compute_custom(&logs, day, day + DAY_SECS, &StatsFilter::default(), 0).unwrap();
+        assert_eq!(stats.range, "custom");
+        assert_eq!((stats.since, stats.until), (day, day + DAY_SECS));
+        assert_eq!(stats.timeline.len(), 24);
+        assert_eq!(stats.timeline[1].requests, 1);
+        assert_eq!(stats.timeline[5].requests, 1);
+        assert_eq!(stats.timeline[5].failed, 1);
+        assert_eq!(stats.requests, 2);
+        assert_eq!(stats.input_tokens, 10);
+
+        // 多日窗口（1 号到 3 号，共 3 天）：天桶。
+        let stats =
+            compute_custom(&logs, day, day + 3 * DAY_SECS, &StatsFilter::default(), 8 * 3_600)
+                .unwrap();
+        assert_eq!(stats.timeline.len(), 3);
+        assert_eq!(stats.timeline[0].requests, 2);
+        let labels: Vec<&str> = stats.timeline.iter().map(|p| p.label.as_str()).collect();
+        let (_, m, d) = utc_ymd(day + 8 * 3_600);
+        assert_eq!(labels[0], format!("{m:02}-{d:02}"));
+        assert_eq!(stats.bucket_secs, HOUR_SECS);
+
+        // 参数校验：终点不晚于起点、超过 366 天被拒绝。
+        assert!(compute_custom(&logs, day, day, &StatsFilter::default(), 0).is_err());
+        assert!(
+            compute_custom(&logs, day, day + 367 * DAY_SECS, &StatsFilter::default(), 0).is_err()
+        );
     }
 
     #[test]

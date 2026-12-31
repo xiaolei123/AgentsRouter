@@ -579,3 +579,148 @@ async fn broadcast_receiver_gets_new_logs_in_order() {
     assert_eq!(second.public_model, "shared");
     let _ = env.now.load(Ordering::SeqCst);
 }
+
+#[tokio::test]
+async fn logs_carry_local_request_id_and_session_key_and_upstream_id() {
+    let mock = MockUpstream::start().await;
+    mock.always(
+        "/a/v1/messages",
+        Step::ok(messages_ok()).with_headers([("x-request-id", "up-123")]),
+    );
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let mut headers = HeaderMap::new();
+    headers.insert("x-session-id", "sess-1".parse().unwrap());
+    let outcome =
+        env.engine().handle(Protocol::Messages, &headers, &messages_request("shared", false)).await;
+    assert!(matches!(outcome, Outcome::Json { .. }));
+
+    let logs = env.logs().await;
+    assert_eq!(logs.len(), 1);
+    let log = &logs[0];
+    assert!(
+        log.request_id.as_deref().is_some_and(|id| id.starts_with("req_")),
+        "{:?}",
+        log.request_id
+    );
+    assert_eq!(log.session_key.as_deref(), Some("sess-1"), "会话头写入日志");
+    assert_eq!(log.attempts[0].upstream_request_id.as_deref(), Some("up-123"));
+    assert_eq!(log.attempts[0].upstream_id_source.as_deref(), Some("header:x-request-id"));
+    assert!(log.attempts[0].upstream_id_candidates.is_empty());
+}
+
+#[tokio::test]
+async fn logs_keep_request_id_on_failure_cancel_unknown_and_stream() {
+    // 未知模型（早退）也有请求 ID 与会话标识（无头时用哈希）。
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/messages", Step::error(503, "down", "server_error"));
+    mock.always(
+        "/a/v1/chat/completions",
+        Step::json(200, json!({ "id": "chat-1", "choices": [] })),
+    );
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::Messages, Protocol::ChatCompletions], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let engine = env.engine();
+
+    // 未知模型：哈希会话标识，无尝试但仍记录请求 ID。
+    let _ = engine
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("nope", false))
+        .await;
+    // 上游失败：请求 ID 仍在，失败尝试上了候选（没有可用 id 字段）。
+    let _ = engine
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("shared", false))
+        .await;
+    // 流式请求：上游返回普通 JSON（忽略 stream）也保留请求 ID。
+    let _ = engine
+        .handle(Protocol::ChatCompletions, &HeaderMap::new(), &chat_request("shared", true))
+        .await;
+
+    let logs = env.logs().await;
+    assert_eq!(logs.len(), 3);
+    assert!(logs
+        .iter()
+        .all(|log| log.request_id.as_deref().is_some_and(|id| id.starts_with("req_"))));
+    let unknown = logs.iter().find(|log| log.status == 404).expect("未知模型日志");
+    assert!(
+        unknown.session_key.as_deref().is_some_and(|key| key.starts_with("h:")),
+        "{:?}",
+        unknown.session_key
+    );
+    let failed = logs.iter().find(|log| log.status == 503).expect("失败日志");
+    assert_eq!(failed.attempts[0].upstream_request_id, None);
+}
+
+#[tokio::test]
+async fn upstream_id_extraction_from_body_and_stream_first_event() {
+    // 非流式：只有响应体 id。
+    let mock = MockUpstream::start().await;
+    mock.always(
+        "/a/v1/chat/completions",
+        Step::ok(json!({ "id": "chatcmpl-body", "choices": [] })),
+    );
+    let env = Env::new(snapshot_with(
+        0,
+        vec![vendor("A", 1, &[Protocol::ChatCompletions], &mock.url(""))],
+        vec![model("A", "shared")],
+    ));
+    let _ = env
+        .engine()
+        .handle(Protocol::ChatCompletions, &HeaderMap::new(), &chat_request("shared", false))
+        .await;
+    let logs = env.logs().await;
+    assert_eq!(logs[0].attempts[0].upstream_request_id.as_deref(), Some("chatcmpl-body"));
+    assert_eq!(logs[0].attempts[0].upstream_id_source.as_deref(), Some("body:$.id"));
+
+    // 流式：没有响应头 id，从首个事件取 messages 的 message.id。
+    let mock2 = MockUpstream::start().await;
+    mock2.always(
+        "/b/v1/messages",
+        Step::sse(vec![
+            SseFrame::event(
+                "message_start",
+                json!({ "type": "message_start", "message": { "id": "msg_stream_1", "type": "message", "role": "assistant", "model": "upstream-model", "content": [], "usage": { "input_tokens": 3, "output_tokens": 1 } } }).to_string(),
+            ),
+            SseFrame::event(
+                "content_block_start",
+                json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }).to_string(),
+            ),
+            SseFrame::event(
+                "content_block_delta",
+                json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "hello" } }).to_string(),
+            ),
+            SseFrame::event(
+                "content_block_stop",
+                json!({ "type": "content_block_stop", "index": 0 }).to_string(),
+            ),
+            SseFrame::event(
+                "message_delta",
+                json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 1 } }).to_string(),
+            ),
+            SseFrame::event("message_stop", json!({ "type": "message_stop" }).to_string()),
+        ]),
+    );
+    let env2 = Env::new(snapshot_with(
+        0,
+        vec![vendor("B", 2, &[Protocol::Messages], &mock2.url(""))],
+        vec![model("B", "shared")],
+    ));
+    let outcome = env2
+        .engine()
+        .handle(Protocol::Messages, &HeaderMap::new(), &messages_request("shared", true))
+        .await;
+    match outcome {
+        Outcome::Stream { mut committed, .. } => while committed.receiver.recv().await.is_some() {},
+        _ => panic!("期望流式结果"),
+    }
+    // 等待泵送任务把日志交回后刷盘。
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let logs = env2.logs().await;
+    assert_eq!(logs[0].attempts[0].upstream_request_id.as_deref(), Some("msg_stream_1"));
+    assert_eq!(logs[0].attempts[0].upstream_id_source.as_deref(), Some("sse:$.message.id"));
+}

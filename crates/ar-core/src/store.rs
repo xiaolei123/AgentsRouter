@@ -18,7 +18,7 @@ use crate::config::{
 use crate::protocol::Protocol;
 
 /// 当前程序支持的数据库版本。
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// 存储错误。
 #[derive(Debug, thiserror::Error)]
@@ -137,8 +137,15 @@ const MIGRATION_2: &str = r#"
 ALTER TABLE request_logs ADD COLUMN first_token_ms INTEGER;
 "#;
 
+/// 第三版：请求日志新增本机请求 ID、会话标识与会话索引。
+const MIGRATION_3: &str = r#"
+ALTER TABLE request_logs ADD COLUMN request_id TEXT;
+ALTER TABLE request_logs ADD COLUMN session_key TEXT;
+CREATE INDEX idx_request_logs_session ON request_logs(session_key, id DESC);
+"#;
+
 /// 内置迁移：下标 `i` 把版本从 `i` 升到 `i + 1`。
-const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
+const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3];
 
 /// 一个厂商条目下的模型。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,6 +221,31 @@ pub struct RequestLogRow {
     pub attempts: String,
     /// 脱敏后的错误信息。
     pub error: Option<String>,
+    /// 本机请求 ID。
+    pub request_id: Option<String>,
+    /// 会话标识。
+    pub session_key: Option<String>,
+}
+
+/// 按会话聚合的一条汇总。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SessionSummary {
+    /// 会话标识；`None` 表示未归属会话（旧日志）。
+    pub session_key: Option<String>,
+    /// 筛选命中的请求数。
+    pub requests: usize,
+    /// 其中失败的请求数（不含取消）。
+    pub failed: usize,
+    /// 最早请求时间（Unix 秒）。
+    pub first_ts: i64,
+    /// 最新请求时间（Unix 秒）。
+    pub last_ts: i64,
+    /// 最新一条日志 id。
+    pub last_id: i64,
+    /// 涉及的厂商 id（去重、排序）。
+    pub vendor_ids: Vec<String>,
+    /// 涉及的公开模型名（去重、排序）。
+    pub models: Vec<String>,
 }
 
 /// SQLite 存储句柄。
@@ -674,8 +706,9 @@ impl Store {
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO request_logs (ts, protocol, public_model, vendor_id, upstream_model, status, ok, stream,
-                                           cancelled, first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                           cancelled, first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error,
+                                           request_id, session_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             )?;
             for row in rows {
                 stmt.execute(params![
@@ -695,6 +728,8 @@ impl Store {
                     row.losses,
                     row.attempts,
                     row.error,
+                    row.request_id,
+                    row.session_key,
                 ])?;
             }
         }
@@ -707,30 +742,193 @@ impl Store {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, ts, protocol, public_model, vendor_id, upstream_model, status, ok, stream, cancelled,
-                    first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error
+                    first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error, request_id, session_key
              FROM request_logs ORDER BY id DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit as i64], |row| {
-            Ok(RequestLogRow {
-                id: Some(row.get(0)?),
-                ts: row.get(1)?,
-                protocol: row.get(2)?,
-                public_model: row.get(3)?,
-                vendor_id: row.get(4)?,
-                upstream_model: row.get(5)?,
-                status: row.get(6)?,
-                ok: row.get::<_, i64>(7)? != 0,
-                stream: row.get::<_, i64>(8)? != 0,
-                cancelled: row.get::<_, i64>(9)? != 0,
-                first_byte_ms: row.get(10)?,
-                first_token_ms: row.get(11)?,
-                total_ms: row.get(12)?,
-                usage: row.get(13)?,
-                losses: row.get(14)?,
-                attempts: row.get(15)?,
-                error: row.get(16)?,
+        let rows = stmt.query_map(params![limit as i64], row_to_request_log)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// 按时间倒序分页读取请求日志，可按结果与厂商筛选；返回当前页、符合条件的总条数与
+    /// 全部日志条数。
+    pub fn page_request_logs(
+        &self,
+        limit: usize,
+        offset: usize,
+        ok: Option<bool>,
+        vendor_id: Option<&str>,
+    ) -> StoreResult<(Vec<RequestLogRow>, usize, usize)> {
+        self.page_request_logs_in_session(limit, offset, ok, vendor_id, None)
+    }
+
+    /// 同 [`Self::page_request_logs`]，可限定到某个会话（`session_key` 为 `Some("")` 表示
+    /// 未归属会话）；`None` 表示不按会话限定。
+    pub fn page_request_logs_in_session(
+        &self,
+        limit: usize,
+        offset: usize,
+        ok: Option<bool>,
+        vendor_id: Option<&str>,
+        session_key: Option<&str>,
+    ) -> StoreResult<(Vec<RequestLogRow>, usize, usize)> {
+        let ok_param: Option<i64> = ok.map(i64::from);
+        let conn = self.lock();
+        let filter_sql = "(?1 IS NULL OR ok = ?1) AND (?2 IS NULL OR vendor_id = ?2)                           AND (?5 IS NULL OR COALESCE(session_key, '') = ?5)";
+        let total: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM request_logs WHERE {filter_sql}"),
+            params![ok_param, vendor_id, 0i64, 0i64, session_key],
+            |row| row.get(0),
+        )?;
+        let all_total: i64 =
+            conn.query_row("SELECT COUNT(*) FROM request_logs", [], |row| row.get(0))?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, ts, protocol, public_model, vendor_id, upstream_model, status, ok, stream, cancelled,
+                    first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error, request_id, session_key
+             FROM request_logs WHERE {filter_sql} ORDER BY id DESC LIMIT ?3 OFFSET ?4"
+        ))?;
+        let rows = stmt
+            .query_map(
+                params![ok_param, vendor_id, limit as i64, offset as i64, session_key],
+                row_to_request_log,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((rows, total.max(0) as usize, all_total.max(0) as usize))
+    }
+
+    /// 按会话聚合分页：返回每个会话的汇总与符合条件的会话总数（或全部会话数）。
+    /// 先按结果/厂商筛选过滤请求，再按会话标识分组；`session_key` 为 `NULL` 的旧日志
+    /// 归到 `None`（未归属会话）。
+    pub fn page_log_sessions(
+        &self,
+        limit: usize,
+        offset: usize,
+        ok: Option<bool>,
+        vendor_id: Option<&str>,
+    ) -> StoreResult<(Vec<SessionSummary>, usize)> {
+        let ok_param: Option<i64> = ok.map(i64::from);
+        let conn = self.lock();
+        let filter_sql = "(?1 IS NULL OR ok = ?1) AND (?2 IS NULL OR vendor_id = ?2)";
+        let total_sessions: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(DISTINCT COALESCE(session_key, '')) FROM request_logs WHERE {filter_sql}"
+            ),
+            params![ok_param, vendor_id],
+            |row| row.get(0),
+        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT COALESCE(session_key, '') AS sk,
+                    COUNT(*) AS requests,
+                    SUM(CASE WHEN ok = 0 AND cancelled = 0 THEN 1 ELSE 0 END) AS failed,
+                    MIN(ts) AS first_ts,
+                    MAX(ts) AS last_ts,
+                    MAX(id) AS last_id
+             FROM request_logs
+             WHERE {filter_sql}
+             GROUP BY COALESCE(session_key, '')
+             ORDER BY last_id DESC
+             LIMIT ?3 OFFSET ?4"
+        ))?;
+        let summaries = stmt
+            .query_map(params![ok_param, vendor_id, limit as i64, offset as i64], |row| {
+                let session: String = row.get(0)?;
+                Ok(SessionSummary {
+                    session_key: (!session.is_empty()).then_some(session),
+                    requests: row.get::<_, i64>(1)?.max(0) as usize,
+                    failed: row.get::<_, i64>(2)?.max(0) as usize,
+                    first_ts: row.get(3)?,
+                    last_ts: row.get(4)?,
+                    last_id: row.get(5)?,
+                    vendor_ids: Vec::new(),
+                    models: Vec::new(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        // 每个会话的厂商与模型列表（去重、排序），按当前筛选条件统计。
+        let mut summaries = summaries;
+        for summary in &mut summaries {
+            let key = summary.session_key.as_deref().unwrap_or("");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT vendor_id FROM request_logs
+                 WHERE {filter_sql} AND COALESCE(session_key, '') = ?3 AND vendor_id IS NOT NULL
+                 GROUP BY vendor_id ORDER BY vendor_id ASC"
+            ))?;
+            summary.vendor_ids = stmt
+                .query_map(params![ok_param, vendor_id, key], |row| row.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT public_model FROM request_logs
+                 WHERE {filter_sql} AND COALESCE(session_key, '') = ?3
+                 GROUP BY public_model ORDER BY public_model ASC"
+            ))?;
+            summary.models = stmt
+                .query_map(params![ok_param, vendor_id, key], |row| row.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+        }
+        Ok((summaries, total_sessions.max(0) as usize))
+    }
+
+    /// 更新某条日志里第 `attempt_index` 次尝试的上游请求 ID 与来源（矫正用）。
+    /// 只重写该行的 `attempts` JSON 中的对应条目，不改其他字段与尝试。
+    pub fn update_attempt_request_id(
+        &self,
+        log_id: i64,
+        attempt_index: usize,
+        value: Option<&str>,
+        source: Option<&str>,
+    ) -> StoreResult<()> {
+        let conn = self.lock();
+        let raw: Option<String> = conn
+            .query_row("SELECT attempts FROM request_logs WHERE id = ?1", params![log_id], |row| {
+                row.get(0)
             })
-        })?;
+            .optional()?;
+        let Some(raw) = raw else {
+            return Err(StoreError::Format(format!("找不到请求日志: {log_id}")));
+        };
+        let mut attempts: Vec<serde_json::Value> = serde_json::from_str(&raw)
+            .map_err(|error| StoreError::Format(format!("尝试轨迹格式错误: {error}")))?;
+        let Some(attempt) = attempts.get_mut(attempt_index) else {
+            return Err(StoreError::Format(format!(
+                "尝试序号越界: {attempt_index}（共 {} 次）",
+                attempts.len()
+            )));
+        };
+        let Some(object) = attempt.as_object_mut() else {
+            return Err(StoreError::Format("尝试轨迹条目不是对象".to_owned()));
+        };
+        match value {
+            Some(value) => {
+                object.insert("upstream_request_id".to_owned(), serde_json::json!(value));
+            }
+            None => {
+                object.remove("upstream_request_id");
+            }
+        }
+        match source {
+            Some(source) => {
+                object.insert("upstream_id_source".to_owned(), serde_json::json!(source));
+            }
+            None => {
+                object.remove("upstream_id_source");
+            }
+        }
+        let updated = serde_json::to_string(&attempts)
+            .map_err(|error| StoreError::Format(format!("尝试轨迹序列化失败: {error}")))?;
+        conn.execute(
+            "UPDATE request_logs SET attempts = ?1 WHERE id = ?2",
+            params![updated, log_id],
+        )?;
+        Ok(())
+    }
+
+    /// 全部请求日志里出现过的厂商 id（去重、升序）。
+    pub fn list_log_vendor_ids(&self) -> StoreResult<Vec<String>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT vendor_id FROM request_logs
+             WHERE vendor_id IS NOT NULL ORDER BY vendor_id ASC",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -873,6 +1071,30 @@ fn endpoints_of(conn: &Connection, vendor_id: &str) -> StoreResult<Vec<Endpoint>
             .unwrap_or(usize::MAX)
     });
     Ok(endpoints)
+}
+
+fn row_to_request_log(row: &rusqlite::Row<'_>) -> rusqlite::Result<RequestLogRow> {
+    Ok(RequestLogRow {
+        id: Some(row.get(0)?),
+        ts: row.get(1)?,
+        protocol: row.get(2)?,
+        public_model: row.get(3)?,
+        vendor_id: row.get(4)?,
+        upstream_model: row.get(5)?,
+        status: row.get(6)?,
+        ok: row.get::<_, i64>(7)? != 0,
+        stream: row.get::<_, i64>(8)? != 0,
+        cancelled: row.get::<_, i64>(9)? != 0,
+        first_byte_ms: row.get(10)?,
+        first_token_ms: row.get(11)?,
+        total_ms: row.get(12)?,
+        usage: row.get(13)?,
+        losses: row.get(14)?,
+        attempts: row.get(15)?,
+        error: row.get(16)?,
+        request_id: row.get(17)?,
+        session_key: row.get(18)?,
+    })
 }
 
 fn row_to_vendor(row: &rusqlite::Row<'_>) -> rusqlite::Result<Vendor> {
@@ -1142,6 +1364,8 @@ mod tests {
             losses: Some("[\"停止序列\"]".to_owned()),
             attempts: "[{\"vendor_id\":\"v1\",\"outcome\":\"ok\"}]".to_owned(),
             error: None,
+            request_id: None,
+            session_key: None,
         }
     }
 
@@ -1177,6 +1401,65 @@ mod tests {
         assert!(store.list_request_logs(10).unwrap().is_empty());
     }
 
+    #[test]
+    fn request_logs_page_filters_counts_and_vendor_ids() {
+        let store = Store::open_in_memory().unwrap();
+        let mut rows = Vec::new();
+        for index in 0..5 {
+            let mut row = sample_log(100 + index, index % 2 == 0);
+            row.vendor_id = Some(if index < 3 { "A".to_owned() } else { "B".to_owned() });
+            rows.push(row);
+        }
+        store.insert_request_logs(&rows).unwrap();
+
+        // 第一页：最新在前，返回筛选总数与全部总数。
+        let (page, total, all_total) = store.page_request_logs(2, 0, None, None).unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!((total, all_total), (5, 5));
+        assert_eq!(page[0].ts, 104, "新的在前");
+        assert_eq!(page[1].ts, 103);
+
+        // 第二页。
+        let (page, total, _) = store.page_request_logs(2, 2, None, None).unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].ts, 102);
+        assert_eq!(total, 5);
+
+        // 超出范围为空，总数不变。
+        let (page, total, _) = store.page_request_logs(2, 10, None, None).unwrap();
+        assert!(page.is_empty());
+        assert_eq!(total, 5);
+
+        // 结果筛选：index 偶数成功（3 条）。
+        let (page, total, all_total) = store.page_request_logs(10, 0, Some(true), None).unwrap();
+        assert_eq!(page.len(), 3);
+        assert_eq!((total, all_total), (3, 5));
+        assert!(page.iter().all(|row| row.ok));
+
+        // 厂商筛选：B 的 2 条。
+        let (page, total, all_total) = store.page_request_logs(10, 0, None, Some("B")).unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!((total, all_total), (2, 5));
+        assert!(page.iter().all(|row| row.vendor_id.as_deref() == Some("B")));
+
+        // 结果 + 厂商组合：B 的成功 1 条（index 4）。
+        let (page, total, _) = store.page_request_logs(10, 0, Some(true), Some("B")).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].ts, 104);
+        assert_eq!(total, 1);
+
+        // 厂商列表：去重升序。
+        assert_eq!(store.list_log_vendor_ids().unwrap(), vec!["A".to_owned(), "B".to_owned()]);
+
+        // 清空后为空。
+        store.clear_request_logs().unwrap();
+        let (page, total, all_total) =
+            store.page_request_logs(10, 0, Some(true), Some("B")).unwrap();
+        assert!(page.is_empty());
+        assert_eq!((total, all_total), (0, 0));
+        assert!(store.list_log_vendor_ids().unwrap().is_empty());
+    }
+
     fn log_row(ts: i64, vendor: &str, model: &str, ok: bool, usage: Option<&str>) -> RequestLogRow {
         RequestLogRow {
             id: None,
@@ -1196,6 +1479,8 @@ mod tests {
             losses: None,
             attempts: "[]".to_owned(),
             error: None,
+            request_id: None,
+            session_key: None,
         }
     }
 
@@ -1333,6 +1618,139 @@ mod tests {
         let summary = store.aggregate_usage(day, day + 86_400).unwrap();
         assert!(summary.by_vendor.is_empty());
         assert!(summary.by_model.is_empty());
+    }
+
+    #[test]
+    fn page_log_sessions_groups_filters_and_isolates_unnamed() {
+        let store = Store::open_in_memory().unwrap();
+        let mut rows = Vec::new();
+        // 会话 s1：成功 + 失败；会话 s2：成功；旧日志（无会话标识）一条。
+        for (ts, session, ok, vendor) in [
+            (100_i64, Some("s1"), true, "A"),
+            (110, Some("s1"), false, "B"),
+            (120, Some("s2"), true, "A"),
+            (130, None, true, "A"),
+        ] {
+            let mut row = sample_log(ts, ok);
+            row.session_key = session.map(str::to_owned);
+            row.vendor_id = Some(vendor.to_owned());
+            rows.push(row);
+        }
+        store.insert_request_logs(&rows).unwrap();
+
+        // 全部会话：按最新日志倒序，未归属会话（NULL）单独成组。
+        let (sessions, total) = store.page_log_sessions(10, 0, None, None).unwrap();
+        assert_eq!(total, 3);
+        assert_eq!(sessions.len(), 3);
+        assert_eq!(sessions[0].session_key, None, "未归属最新");
+        assert_eq!(sessions[0].requests, 1);
+        assert_eq!(sessions[1].session_key.as_deref(), Some("s2"));
+        let s1 = &sessions[2];
+        assert_eq!(s1.session_key.as_deref(), Some("s1"));
+        assert_eq!(s1.requests, 2);
+        assert_eq!(s1.failed, 1);
+        assert_eq!(s1.first_ts, 100);
+        assert_eq!(s1.last_ts, 110);
+        assert_eq!(s1.vendor_ids, vec!["A".to_owned(), "B".to_owned()]);
+        assert_eq!(s1.models, vec!["coding".to_owned()]);
+
+        // 分页：每页 1 个会话。
+        let (page, total) = store.page_log_sessions(1, 0, None, None).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(total, 3);
+        let (page, _) = store.page_log_sessions(1, 2, None, None).unwrap();
+        assert_eq!(page[0].session_key.as_deref(), Some("s1"));
+
+        // 结果筛选：只剩失败的 s1。
+        let (sessions, total) = store.page_log_sessions(10, 0, Some(false), None).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(sessions[0].session_key.as_deref(), Some("s1"));
+        assert_eq!(sessions[0].failed, 1);
+        assert_eq!(sessions[0].requests, 1);
+
+        // 厂商筛选：A 的会话为 s2 与未归属；s1 中 B 的失败不命中，但 A 的成功仍命中。
+        let (sessions, total) = store.page_log_sessions(10, 0, None, Some("A")).unwrap();
+        assert_eq!(total, 3);
+        assert!(sessions.iter().all(|session| session.vendor_ids == vec!["A".to_owned()]));
+
+        // 会话内请求分页（含未归属会话键 ""）。
+        let (rows, total, _) =
+            store.page_request_logs_in_session(10, 0, None, None, Some("s1")).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(rows[0].ts, 110, "新的在前");
+        assert_eq!(rows[1].ts, 100);
+        let (rows, total, _) =
+            store.page_request_logs_in_session(10, 0, None, None, Some("")).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(rows[0].ts, 130);
+    }
+
+    #[test]
+    fn update_attempt_request_id_only_touches_target_attempt() {
+        let store = Store::open_in_memory().unwrap();
+        let mut row = sample_log(100, true);
+        row.attempts = r#"[{"vendor_id":"v1","upstream_request_id":"old","upstream_id_source":"header:x-request-id"},{"vendor_id":"v2","upstream_request_id":"keep"}]"#.to_owned();
+        store.insert_request_logs(&[row]).unwrap();
+        let log_id = store.list_request_logs(1).unwrap()[0].id.unwrap();
+
+        store.update_attempt_request_id(log_id, 0, Some("new"), Some("manual")).unwrap();
+        let logs = store.list_request_logs(1).unwrap();
+        let attempts: Vec<serde_json::Value> = serde_json::from_str(&logs[0].attempts).unwrap();
+        assert_eq!(attempts[0]["upstream_request_id"], "new");
+        assert_eq!(attempts[0]["upstream_id_source"], "manual");
+        assert_eq!(attempts[1]["upstream_request_id"], "keep", "其他尝试不改");
+        assert_eq!(attempts[1]["upstream_id_source"], serde_json::Value::Null);
+
+        // 越界的尝试序号返回错误，不修改数据。
+        assert!(store.update_attempt_request_id(log_id, 5, Some("x"), None).is_err());
+        assert!(store.update_attempt_request_id(999_999, 0, Some("x"), None).is_err());
+        let logs = store.list_request_logs(1).unwrap();
+        assert_eq!(
+            logs[0].attempts,
+            r#"[{"vendor_id":"v1","upstream_request_id":"new","upstream_id_source":"manual"},{"vendor_id":"v2","upstream_request_id":"keep"}]"#
+        );
+    }
+
+    #[test]
+    fn migrating_to_v3_keeps_old_logs_with_null_request_id_and_session_key() {
+        let dir =
+            std::env::temp_dir().join(format!("ar-store-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v2.db");
+        {
+            // 模拟只执行过前两版迁移的旧数据库。
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATION_1).unwrap();
+            conn.execute_batch(MIGRATION_2).unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            conn.execute(
+                "INSERT INTO request_logs (ts, protocol, public_model, status, ok, stream, cancelled,
+                                           first_byte_ms, first_token_ms, total_ms, usage, losses, attempts, error)
+                 VALUES (100, 'messages', 'legacy', 200, 1, 1, 0, 42, 50, 200, NULL, '[]', '[]', NULL)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let logs = store.list_request_logs(10).unwrap();
+        assert_eq!(logs.len(), 1, "旧日志保留");
+        assert_eq!(logs[0].request_id, None, "旧日志没有本机请求 ID");
+        assert_eq!(logs[0].session_key, None, "旧日志没有会话标识");
+
+        let mut row = sample_log(200, true);
+        row.request_id = Some("req_abc".to_owned());
+        row.session_key = Some("sess-1".to_owned());
+        store.insert_request_logs(&[row]).unwrap();
+        let logs = store.list_request_logs(10).unwrap();
+        assert_eq!(logs[0].request_id.as_deref(), Some("req_abc"), "升级后可写入请求 ID");
+        assert_eq!(logs[0].session_key.as_deref(), Some("sess-1"), "升级后可写入会话标识");
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

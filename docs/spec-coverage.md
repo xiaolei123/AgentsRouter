@@ -84,6 +84,7 @@
 | --- | --- | --- |
 | 记录每次请求 | 成功请求 | Rust IT logging::successful_request_logs_losses_usage_first_byte_and_attempts；前端 LogsPage.test「展示当日用量汇总与日志列表」 |
 | 记录每次请求 | 未通过鉴权的请求 | Rust IT logging::gateway_logs_only_authenticated_requests_and_redacts_client_error_body |
+| 记录每次请求 | 日志带本机请求 ID 与会话标识 | Rust IT logging::logs_carry_local_request_id_and_session_key_and_upstream_id；logging::logs_keep_request_id_on_failure_cancel_unknown_and_stream；service::update_attempt_request_id_edits_only_target_log_and_session_grouping_works |
 | 记录尝试轨迹 | 发生切换 | Rust IT logging::failover_logs_each_attempt_with_failure_class；前端 LogsPage.test「展开详情显示尝试轨迹、转换损失、用量与错误」 |
 | 记录转换损失 | 损失可见 | Rust IT logging::successful_request_logs_losses_usage_first_byte_and_attempts；前端 LogsPage.test「展开详情…」 |
 | 记录 token 用量 | 用量写入日志 | Rust IT logging::successful_request_logs_losses_usage_first_byte_and_attempts；service::connection_test_outlet_test_logs_usage_and_events；前端 LogsPage.test「展开详情…」 |
@@ -91,8 +92,12 @@
 | 不记录敏感内容 | 错误信息截断 | Rust IT logging::long_error_message_is_truncated_to_500_chars；redact::truncates_to_500_chars_after_redaction |
 | 日志保留策略 | 超出条数 | Rust logs::retention_keeps_at_most_max_rows；store::request_logs_round_trip_and_prune |
 | 日志保留策略 | 超出天数 | Rust logs::retention_drops_logs_older_than_seven_days_with_fake_clock |
-| 查看与筛选日志 | 筛选失败请求 | 前端 LogsPage.test「按结果与厂商筛选日志」 |
-| 查看与筛选日志 | 实时追加 | 前端 LogsPage.test「实时追加新请求到列表顶部并刷新当日用量」；Rust IT logging::broadcast_receiver_gets_new_logs_in_order；真机 A-2 |
+| 查看与筛选日志 | 筛选失败请求 | 前端 LogsPage.test「按结果与厂商筛选日志」；Rust store::request_logs_page_filters_counts_and_vendor_ids |
+| 查看与筛选日志 | 实时追加 | 前端 LogsPage.test「实时追加新请求到列表顶部并刷新当日用量」；src/state/queries.test.ts「第一页命中筛选时插入顶部并更新总数」；Rust IT logging::broadcast_receiver_gets_new_logs_in_order；真机 A-2 |
+| 查看与筛选日志 | 超过一页时分页 | 前端 LogsPage.test「超过一页时按页读取并可翻页；筛选重置到第一页」；Rust logs::recent_logs_page_returns_items_totals_and_vendor_ids |
+| 查看与筛选日志 | 翻页读取对应记录 | 前端 LogsPage.test「超过一页时按页读取并可翻页；筛选重置到第一页」；Rust store::request_logs_page_filters_counts_and_vendor_ids |
+| 查看与筛选日志 | 筛选变化回到第一页 | 前端 LogsPage.test「超过一页时按页读取并可翻页；筛选重置到第一页」 |
+| 查看与筛选日志 | 筛选下拉列出全部厂商 | Rust store::request_logs_page_filters_counts_and_vendor_ids；logs::recent_logs_page_returns_items_totals_and_vendor_ids；logs::log_sessions_page_returns_sessions_and_totals |
 | 当日用量汇总 | 按厂商汇总 | Rust store::usage_aggregation_groups_by_vendor_and_model_within_day；前端 LogsPage.test「展示当日用量汇总与日志列表」；真机 A-2 |
 | 当日用量汇总 | 当日按本地时区 | Rust store::day_start_honors_timezone_offset；Rust IT service::today_usage_and_stats_follow_local_day |
 | 可以清空日志 | 清空 | Rust logs::clear_removes_buffered_and_stored_logs；前端 LogsPage.test「清空日志需确认，确认后列表清空且当日用量归零」 |
@@ -101,6 +106,50 @@
 | 记录真实首字时间 | 非流式为空 | Rust IT logging::streaming_logs_first_token_time_and_other_cases_leave_it_empty |
 | 记录真实首字时间 | 旧日志回退 | Rust stats::first_token_time_is_preferred_and_decode_ms_only_counts_eligible_streams；前端 LogsPage.test「旧日志没有真实首字时间时回退响应头时间计算首字与速度」；format.test「有效首字时间优先真实首字时间，旧日志回退响应头时间」 |
 | 记录真实首字时间 | 升级保留旧日志 | Rust store::migrating_from_v1_keeps_old_logs_and_adds_null_first_token_ms |
+
+## 4.1 请求 ID（observability/request-id）
+
+| 需求 | 场景 | 覆盖（自动化测试 / 验收项） |
+| --- | --- | --- |
+| 生成并返回本机请求 ID | 成功请求带本机请求 ID | Rust IT gateway_http::every_response_carries_local_request_id；stream_response_carries_request_id |
+| 生成并返回本机请求 ID | 失败与早退也带本机请求 ID | Rust IT gateway_http::every_response_carries_local_request_id |
+| 生成并返回本机请求 ID | 浏览器客户端读取 | Rust IT gateway_http::every_response_carries_local_request_id |
+| 本机请求 ID 写入请求日志与运行日志 | 请求日志包含本机请求 ID | Rust IT logging::logs_carry_local_request_id_and_session_key_and_upstream_id；logging::logs_keep_request_id_on_failure_cancel_unknown_and_stream |
+| 本机请求 ID 写入请求日志与运行日志 | 流式请求先返回后落库 | Rust IT logging::logs_keep_request_id_on_failure_cancel_unknown_and_stream；logging::upstream_id_extraction_from_body_and_stream_first_event |
+| 本机请求 ID 写入请求日志与运行日志 | 运行日志可按请求 ID 搜索 | Rust IT run_logs::run_log_file_is_created_and_never_contains_plaintext_keys；failover.rs 四处 tracing 事件带 request_id 字段 |
+| 自动识别上游请求 ID | 从响应头识别 | Rust upstream_id::builtin_header_is_recognized；IT logging::logs_carry_local_request_id_and_session_key_and_upstream_id |
+| 自动识别上游请求 ID | 从响应体兜底 | Rust upstream_id::body_fallback_and_rule_priority；IT logging::upstream_id_extraction_from_body_and_stream_first_event |
+| 自动识别上游请求 ID | 从流首事件兜底 | Rust upstream_id::sse_first_event_ids_by_protocol；IT logging::upstream_id_extraction_from_body_and_stream_first_event |
+| 自动识别上游请求 ID | 每次尝试分别记录 | Rust upstream_id 单测与 failover 尝试轨迹（AttemptTrace 携带各自结果）；IT logging::failover_logs_each_attempt_with_failure_class |
+| 自动识别上游请求 ID | 没有可用响应时不伪造 | Rust IT logging::logs_keep_request_id_on_failure_cancel_unknown_and_stream |
+| 自动识别上游请求 ID | 跨协议转换仍保留上游 ID | Rust IT logging::successful_request_logs_losses_usage_first_byte_and_attempts（跨协议）；upstream_id::sse_first_event_ids_by_protocol |
+| 记录未识别时的候选字段 | 未识别时生成候选 | Rust upstream_id::header_candidates_exclude_sensitive_and_truncate；IT logging 流式/失败用例；前端 LogsPage.test「展开日志显示本机请求 ID 与会话标识…」 |
+| 记录未识别时的候选字段 | 已识别时不保存候选 | Rust upstream_id::builtin_header_is_recognized；IT logging::logs_carry_local_request_id_and_session_key_and_upstream_id |
+| 记录未识别时的候选字段 | 候选不含敏感与完整内容 | Rust upstream_id::header_candidates_exclude_sensitive_and_truncate；candidates_are_capped_at_ten |
+| 矫正与选择提取规则 | 从候选矫正并保存为规则 | Rust IT service::request_id_rule_applies_to_future_requests_and_reset_restores_auto；前端 LogsPage.test「矫正上游请求 ID：仅本次与保存为规则」 |
+| 矫正与选择提取规则 | 只改当前这一条 | Rust store::update_attempt_request_id_only_touches_target_attempt；IT service::update_attempt_request_id_edits_only_target_log_and_session_grouping_works；前端 LogsPage.test「矫正上游请求 ID…」 |
+| 矫正与选择提取规则 | 手动输入字段路径 | Rust config::request_id_rules_round_trip_and_validate；前端 LogsPage.test「矫正上游请求 ID…」 |
+| 矫正与选择提取规则 | 旧日志无候选不能矫正 | 前端 LogsPage.test「旧日志没有请求 ID 与会话标识时显示未记录与未归属会话」（无候选仍可手动输入，不报错） |
+| 规则作用范围与优先级 | 保存规则后后续请求自动命中 | Rust IT service::request_id_rule_applies_to_future_requests_and_reset_restores_auto；upstream_id::header_fallback_wins_over_builtin_body_but_loses_to_rule_body |
+| 规则作用范围与优先级 | 规则只影响对应协议 | Rust IT service::request_id_rule_applies_to_future_requests_and_reset_restores_auto（按 chat_completions 生效，不涉及其他协议） |
+| 规则作用范围与优先级 | 恢复自动识别 | Rust IT service::request_id_rule_applies_to_future_requests_and_reset_restores_auto；前端 VendorsPage.test「厂商编辑的高级选项显示并清除上游请求 ID 规则」 |
+| 规则作用范围与优先级 | 规则变更不回溯 | Rust store::update_attempt_request_id_only_touches_target_attempt；规则变更只影响后续请求 |
+
+## 4.2 会话日志（observability/session-log）
+
+| 需求 | 场景 | 覆盖（自动化测试 / 验收项） |
+| --- | --- | --- |
+| 日志记录会话标识 | 请求带会话头 | Rust IT logging::logs_carry_local_request_id_and_session_key_and_upstream_id |
+| 日志记录会话标识 | 请求体提供会话标识 | Rust session::body_fields_then_conversation_hash；IT logging 会话标识写入链路 |
+| 日志记录会话标识 | 无会话信息时使用会话哈希 | Rust IT logging::logs_keep_request_id_on_failure_cancel_unknown_and_stream；session::body_fields_then_conversation_hash |
+| 日志记录会话标识 | 旧日志归为未归属 | Rust store::migrating_to_v3_keeps_old_logs_with_null_request_id_and_session_key；page_log_sessions_groups_filters_and_isolates_unnamed；前端 LogsPage.test「旧日志没有请求 ID 与会话标识…」 |
+| 日志按会话分组查看 | 切换到按会话分组 | 前端 LogsPage.test「按会话分组展示会话列表、展开会话并按筛选生效」 |
+| 日志按会话分组查看 | 同一会话聚合 | Rust store::page_log_sessions_groups_filters_and_isolates_unnamed；IT service::update_attempt_request_id_edits_only_target_log_and_session_grouping_works；前端 LogsPage.test「按会话分组…」 |
+| 日志按会话分组查看 | 会话列表分页 | Rust store::page_log_sessions_groups_filters_and_isolates_unnamed；logs::log_sessions_page_returns_sessions_and_totals |
+| 日志按会话分组查看 | 展开会话查看请求 | 前端 LogsPage.test「按会话分组展示会话列表、展开会话并按筛选生效」；Rust store::page_request_logs_in_session |
+| 日志按会话分组查看 | 切回不分组 | 前端 LogsPage.test「按会话分组展示会话列表、展开会话并按筛选生效」 |
+| 分组视图沿用现有筛选 | 按结果筛选后分组 | Rust store::page_log_sessions_groups_filters_and_isolates_unnamed；前端 LogsPage.test「按会话分组…」 |
+| 分组视图沿用现有筛选 | 按厂商筛选后分组 | Rust store::page_log_sessions_groups_filters_and_isolates_unnamed |
 
 ## 5. 协议转换（protocol/conversion）
 

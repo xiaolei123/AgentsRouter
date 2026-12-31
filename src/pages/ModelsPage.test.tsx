@@ -159,3 +159,47 @@ describe('ModelsPage（10.3）', () => {
     ]));
   });
 });
+
+describe('ModelsPage 上游请求 ID 探测', () => {
+  beforeEach(() => {
+    shell.install(defaultHandlers());
+  });
+
+  it('打开面板自动发请求，展示发出/收到数据，并保存提取规则', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ModelsPage />);
+    const row = await screen.findByTestId('model-row-v_a-shared');
+
+    await user.click(within(row).getByRole('button', { name: '探测上游请求 ID shared（厂商甲）' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(shell.callsOf('probe_upstream_id')).toHaveLength(1));
+    expect(shell.callsOf('probe_upstream_id')[0]).toEqual({
+      vendorId: 'v_a',
+      modelId: 'shared',
+      protocol: 'chat_completions',
+    });
+    expect(within(dialog).getByTestId('upstream-id-request-body')).toHaveTextContent('"model": "shared"');
+    expect(within(dialog).getByTestId('upstream-id-response-body')).toHaveTextContent('chatcmpl-1');
+    expect(dialog).toHaveTextContent('up-req-1');
+    expect(dialog).toHaveTextContent('header:x-request-id');
+    expect(dialog).toHaveTextContent('HTTP 200');
+
+    // 切换协议会重新发请求。
+    await user.selectOptions(within(dialog).getByLabelText('协议'), 'messages');
+    await waitFor(() => expect(shell.callsOf('probe_upstream_id')).toHaveLength(2));
+    expect(shell.callsOf('probe_upstream_id')[1]).toMatchObject({ protocol: 'messages' });
+
+    // 输入规则并保存。
+    const ruleInput = within(dialog).getByLabelText('提取规则');
+    await user.clear(ruleInput);
+    await user.type(ruleInput, 'header:x-request-id, body:$.id');
+    await user.click(within(dialog).getByRole('button', { name: '保存规则' }));
+    await waitFor(() => expect(shell.callsOf('set_request_id_rule')).toHaveLength(1));
+    expect(shell.callsOf('set_request_id_rule')[0]).toMatchObject({
+      vendorId: 'v_a',
+      protocol: 'messages',
+      rule: ['header:x-request-id', 'body:$.id'],
+    });
+    expect(await within(dialog).findByText('规则已保存')).toBeInTheDocument();
+  });
+});

@@ -990,6 +990,8 @@ async fn today_usage_and_stats_follow_local_day() {
         losses: None,
         attempts: "[]".to_owned(),
         error: None,
+        request_id: None,
+        session_key: None,
     };
     let temp = TempDir::new("local-day");
     let data_dir = temp.path().join("data");
@@ -1091,4 +1093,205 @@ async fn usage_stats_covers_today_and_seven_day_ranges() {
     assert!(cleared.by_vendor.is_empty());
     assert!(cleared.avg_total_ms.is_none());
     drop(vendor);
+}
+
+#[tokio::test]
+async fn request_id_rule_applies_to_future_requests_and_reset_restores_auto() {
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/models", Step::ok(json!({ "data": [{ "id": "shared" }] })));
+    // 响应头同时带请求头与自定义头；默认自动识别应取 x-request-id。
+    mock.always(
+        "/a/v1/chat/completions",
+        Step::ok(chat_ok())
+            .with_headers([("x-request-id", "builtin-id"), ("x-custom-id", "rule-id")]),
+    );
+    let temp = TempDir::new("request-id-rule");
+    let service = start(&temp);
+    service
+        .update_settings(Settings { listen_port: free_port(), ..service.get_settings() })
+        .await
+        .expect("端口");
+    let vendor = service
+        .save_vendor(&draft("v_a", "甲", "sk-vendor-a", &format!("{}/a", mock.url(""))))
+        .expect("保存");
+    wait_models(&service, "v_a", "shared").await;
+    service.start_server().await.expect("启动");
+    assert!(service.send_outlet_test("shared", "ping").await.expect("第一次").ok);
+    // 等日志落库。
+    for _ in 0..100 {
+        if !service.recent_logs(10).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let before = service.recent_logs(1);
+    assert_eq!(
+        before[0].attempts[0].upstream_request_id.as_deref(),
+        Some("builtin-id"),
+        "自动识别取内置候选头"
+    );
+
+    // 保存规则：该协议改用自定义头。
+    let updated = service
+        .set_request_id_rule(
+            &vendor.id,
+            Protocol::ChatCompletions,
+            &["header:x-custom-id".to_owned()],
+        )
+        .expect("保存规则");
+    assert_eq!(
+        updated.quirks.request_id_rules.get("chat_completions"),
+        Some(&vec!["header:x-custom-id".to_owned()])
+    );
+    assert!(service.send_outlet_test("shared", "ping").await.expect("第二次").ok);
+    for _ in 0..100 {
+        if service.recent_logs(10).len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let after = service.recent_logs(1);
+    assert_eq!(
+        after[0].attempts[0].upstream_request_id.as_deref(),
+        Some("rule-id"),
+        "规则保存后新请求按规则提取"
+    );
+    assert_eq!(after[0].attempts[0].upstream_id_source.as_deref(), Some("header:x-custom-id"));
+
+    // 清空规则恢复自动。
+    let reset =
+        service.set_request_id_rule(&vendor.id, Protocol::ChatCompletions, &[]).expect("清空规则");
+    assert!(!reset.quirks.request_id_rules.contains_key("chat_completions"));
+    assert!(service.send_outlet_test("shared", "ping").await.expect("第三次").ok);
+    for _ in 0..100 {
+        if service.recent_logs(10).len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let reset_log = service.recent_logs(1);
+    assert_eq!(
+        reset_log[0].attempts[0].upstream_request_id.as_deref(),
+        Some("builtin-id"),
+        "清空规则后恢复自动识别"
+    );
+    service.stop_server().await;
+}
+
+#[tokio::test]
+async fn update_attempt_request_id_edits_only_target_log_and_session_grouping_works() {
+    let temp = TempDir::new("session-logs");
+    let data_dir = temp.path().join("data");
+    std::fs::create_dir_all(&data_dir).expect("建数据目录");
+    let paths = ServicePaths::from_data_dir(&data_dir);
+    {
+        let store = Store::open(&paths.db_path).expect("打开数据库");
+        let base = |ts: i64, session: Option<&str>, ok: bool| {
+            ar_core::store::RequestLogRow {
+            id: None,
+            ts,
+            protocol: "messages".to_owned(),
+            public_model: "shared".to_owned(),
+            vendor_id: Some("v_a".to_owned()),
+            upstream_model: Some("shared".to_owned()),
+            status: 200,
+            ok,
+            stream: false,
+            cancelled: false,
+            first_byte_ms: Some(10),
+            first_token_ms: None,
+            total_ms: Some(20),
+            usage: Some(r#"{"input_tokens":3,"output_tokens":1}"#.to_owned()),
+            losses: None,
+            attempts: r#"[{"vendor_id":"v_a","upstream_model":"shared","protocol":"messages","class":null,"status":200,"duration_ms":10,"first_byte_ms":10,"replayed":false,"message":null}]"#.to_owned(),
+            error: None,
+            request_id: Some("req_local".to_owned()),
+            session_key: session.map(str::to_owned),
+        }
+        };
+        store
+            .insert_request_logs(&[
+                base(100, Some("sess-1"), true),
+                base(110, Some("sess-1"), false),
+                base(120, Some("sess-2"), true),
+                base(130, None, true),
+            ])
+            .expect("写入日志");
+    }
+    let service = Service::start(paths).expect("启动服务");
+
+    // 分页与会话分组。
+    let page = service.recent_logs_page(2, 0, None, None, None).expect("分页");
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.total, 4);
+    let sessions = service.log_sessions_page(10, 0, None, None).expect("会话分组");
+    assert_eq!(sessions.total, 3);
+    assert_eq!(sessions.sessions[0].session_key, None, "未归属会话");
+    let s1 = sessions
+        .sessions
+        .iter()
+        .find(|s| s.session_key.as_deref() == Some("sess-1"))
+        .expect("会话 sess-1");
+    assert_eq!(s1.requests, 2);
+    assert_eq!(s1.failed, 1);
+
+    // 矫正某条日志第一次尝试的上游请求 ID，只改当前这一条。
+    let log_id = service
+        .recent_logs(10)
+        .iter()
+        .find(|log| log.session_key.as_deref() == Some("sess-1"))
+        .unwrap()
+        .id
+        .unwrap();
+    service.update_attempt_request_id(log_id, 0, Some("manual-id"), Some("manual")).expect("矫正");
+    let logs = service.recent_logs(10);
+    let updated = logs.iter().find(|log| log.id == Some(log_id)).unwrap();
+    assert_eq!(updated.attempts[0].upstream_request_id.as_deref(), Some("manual-id"));
+    assert_eq!(updated.attempts[0].upstream_id_source.as_deref(), Some("manual"));
+    let others = logs.iter().find(|log| log.id != Some(log_id)).unwrap();
+    assert_eq!(others.attempts[0].upstream_request_id, None, "其他日志不受影响");
+}
+#[tokio::test]
+async fn probe_upstream_id_returns_request_response_and_detects_id() {
+    let mock = MockUpstream::start().await;
+    mock.always(
+        "/a/v1/chat/completions",
+        Step::ok(json!({ "id": "chatcmpl-probe", "choices": [{ "message": { "role": "assistant", "content": "pong" } }] }))
+            .with_headers([("x-request-id", "probe-req-1")]),
+    );
+    let temp = TempDir::new("probe-id");
+    let service = start(&temp);
+    let vendor = service
+        .save_vendor(&draft("v_a", "甲", "sk-vendor-secret-1234", &format!("{}/a", mock.url(""))))
+        .expect("保存");
+    let probe = service
+        .probe_upstream_id(&vendor.id, "shared", Protocol::ChatCompletions)
+        .await
+        .expect("探测");
+    assert_eq!(probe.status, 200);
+    assert!(probe.url.ends_with("/a/v1/chat/completions"), "{}", probe.url);
+    assert!(probe.request_body.contains("\"model\": \"shared\""), "{}", probe.request_body);
+    assert!(probe.request_body.contains("\"messages\""), "{}", probe.request_body);
+    // 认证头展示为掩码，不含明文密钥。
+    let auth = probe
+        .request_headers
+        .iter()
+        .find(|(name, _)| name == "authorization")
+        .expect("展示 authorization 头");
+    assert!(auth.1.contains("****"), "{}", auth.1);
+    assert!(!auth.1.contains("sk-vendor-secret-1234"), "{}", auth.1);
+    assert!(!probe.request_body.contains("sk-vendor-secret-1234"));
+    // 响应头与响应体都展示出来。
+    assert!(probe.response_headers.iter().any(|(n, v)| n == "x-request-id" && v == "probe-req-1"));
+    assert!(probe.response_body.contains("chatcmpl-probe"), "{}", probe.response_body);
+    // 自动识别取内置候选头。
+    assert_eq!(probe.detected_upstream_request_id.as_deref(), Some("probe-req-1"));
+    assert_eq!(probe.upstream_id_source.as_deref(), Some("header:x-request-id"));
+    // 发到上游的请求带了掩码之外的真实密钥（上游收到了 Bearer）。
+    let sent = &mock.requests_for("/a/v1/chat/completions")[0];
+    assert_eq!(sent.header("authorization"), Some("Bearer sk-vendor-secret-1234"));
+    assert_eq!(
+        sent.json().and_then(|v| v["model"].as_str().map(str::to_owned)).as_deref(),
+        Some("shared")
+    );
 }

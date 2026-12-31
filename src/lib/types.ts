@@ -28,6 +28,7 @@ export interface Quirks {
   bearer_auth: boolean;
   models_path: string | null;
   extra_headers: Record<string, string>;
+  request_id_rules: Record<string, string[]>;
 }
 
 export interface Vendor {
@@ -134,6 +135,12 @@ export type FailureClass =
   | 'request_fault'
   | 'unknown';
 
+export interface UpstreamIdCandidate {
+  source: string;
+  label: string;
+  value: string;
+}
+
 export interface AttemptLog {
   vendor_id: string;
   upstream_model: string;
@@ -144,6 +151,9 @@ export interface AttemptLog {
   first_byte_ms: number | null;
   replayed: boolean;
   message: string | null;
+  upstream_request_id: string | null;
+  upstream_id_source: string | null;
+  upstream_id_candidates: UpstreamIdCandidate[];
 }
 
 export interface RequestLog {
@@ -164,6 +174,60 @@ export interface RequestLog {
   losses: string[];
   attempts: AttemptLog[];
   error: string | null;
+  request_id: string | null;
+  session_key: string | null;
+}
+
+/** 请求日志分页查询的参数。 */
+export interface LogPageQuery {
+  limit: number;
+  offset: number;
+  /** 结果筛选：true 成功、false 失败、null 全部。 */
+  ok: boolean | null;
+  /** 厂商 id；null 表示全部厂商。 */
+  vendorId: string | null;
+  /** 会话标识；null 表示不按会话限定，空串表示未归属会话。 */
+  sessionKey?: string | null;
+}
+
+/** 按会话聚合的一条汇总。 */
+export interface SessionSummary {
+  session_key: string | null;
+  requests: number;
+  failed: number;
+  first_ts: number;
+  last_ts: number;
+  last_id: number;
+  vendor_ids: string[];
+  models: string[];
+}
+
+/** 按会话分组的一页。 */
+export interface LogSessionPage {
+  sessions: SessionSummary[];
+  total: number;
+  all_total: number;
+  vendor_ids: string[];
+}
+
+/** 会话分页查询参数。 */
+export interface LogSessionQuery {
+  limit: number;
+  offset: number;
+  ok: boolean | null;
+  vendorId: string | null;
+}
+
+/** 请求日志的一页。 */
+export interface LogPage {
+  /** 当前页的日志（新的在前）。 */
+  items: RequestLog[];
+  /** 符合筛选条件的总数。 */
+  total: number;
+  /** 未被筛选的全部日志数。 */
+  all_total: number;
+  /** 日志中出现过的厂商 id（供下拉框列出全部选项，不受当前页影响）。 */
+  vendor_ids: string[];
 }
 
 export interface UsageAggregate {
@@ -242,7 +306,7 @@ export interface OutletTestResult {
   attempts: string[];
 }
 
-export type StatsRange = 'today' | '7d';
+export type StatsRange = 'today' | '7d' | 'custom';
 
 export interface StatsPoint {
   label: string;
@@ -306,7 +370,7 @@ export interface ModelSeries {
 }
 
 export interface StatsSummary {
-  range: StatsRange;
+  range: string;
   since: number;
   until: number;
   requests: number;
@@ -338,6 +402,23 @@ export interface ModelSpeedView {
   model_id: string;
   /** 当前实时速度（tokens/s）；空闲时为 0。 */
   current_tps: number;
+}
+
+export interface UpstreamIdProbe {
+  protocol: Protocol;
+  method: string;
+  url: string;
+  request_headers: Array<[string, string]>;
+  request_body: string;
+  status: number;
+  response_headers: Array<[string, string]>;
+  response_body: string;
+  response_body_truncated: boolean;
+  detected_upstream_request_id: string | null;
+  upstream_id_source: string | null;
+  candidates: UpstreamIdCandidate[];
+  rule: string[];
+  error: string | null;
 }
 
 export interface CatalogUpdate {
@@ -377,6 +458,7 @@ export function emptyVendor(): Vendor {
       bearer_auth: false,
       models_path: null,
       extra_headers: {},
+      request_id_rules: {},
     },
     models_dev_provider: null,
   };

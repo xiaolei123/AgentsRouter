@@ -478,6 +478,34 @@ export function VendorFormDialog({ open, onOpenChange, vendor, editing, onSaved 
                   />
                 </Field>
               </div>
+              <div className="space-y-2" data-testid="vendor-request-id-rules">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-label">{t('vendors.requestIdRules')}</span>
+                  {Object.keys(quirks.request_id_rules).length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setQuirks((current) => ({ ...current, request_id_rules: {} }))}
+                    >
+                      {t('vendors.requestIdRulesReset')}
+                    </Button>
+                  ) : null}
+                </div>
+                {Object.keys(quirks.request_id_rules).length === 0 ? (
+                  <p className="text-xs text-label-2">{t('vendors.requestIdRulesAuto')}</p>
+                ) : (
+                  <ul className="space-y-1 text-xs">
+                    {Object.entries(quirks.request_id_rules).map(([protocol, paths]) => (
+                      <li key={protocol} className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone="neutral">{protocolLabel(protocol as Protocol)}</Badge>
+                        <span className="break-all font-mono text-label">{paths.join('、')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-label-2">{t('vendors.requestIdRulesHint')}</p>
+              </div>
             </div>
           </details>
 

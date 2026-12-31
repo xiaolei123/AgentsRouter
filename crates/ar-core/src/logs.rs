@@ -35,6 +35,11 @@ const BATCH_LIMIT: usize = 200;
 /// 请求日志的时钟：返回 Unix 秒。测试里换成假时钟。
 pub type LogClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+/// 生成一个本机请求 ID：`req_` 加 32 位十六进制随机字符。
+pub fn generate_request_id() -> String {
+    format!("req_{}", uuid::Uuid::new_v4().simple())
+}
+
 /// 系统时钟（秒）。
 pub fn system_clock() -> LogClock {
     Arc::new(|| {
@@ -43,6 +48,17 @@ pub fn system_clock() -> LogClock {
             .map(|elapsed| elapsed.as_secs() as i64)
             .unwrap_or(0)
     })
+}
+
+/// 未识别上游请求 ID 时保存的一个候选字段（已脱敏、截断）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpstreamIdCandidate {
+    /// 字段位置，如 `header:x-request-id`、`body:$.id`、`sse:$.message.id`。
+    pub source: String,
+    /// 展示名。
+    pub label: String,
+    /// 脱敏并截断后的值。
+    pub value: String,
 }
 
 /// 一次尝试的日志。
@@ -66,6 +82,15 @@ pub struct AttemptLog {
     pub replayed: bool,
     /// 失败时的错误说明（已脱敏、截断）。
     pub message: Option<String>,
+    /// 上游厂商返回的请求 ID（已脱敏、截断）；没有识别到为 `None`。
+    #[serde(default)]
+    pub upstream_request_id: Option<String>,
+    /// 上游请求 ID 的来源，如 `header:x-request-id`、`body:$.id`、`manual`。
+    #[serde(default)]
+    pub upstream_id_source: Option<String>,
+    /// 未识别上游请求 ID 时的候选字段快照（已脱敏、截断、最多 10 条）。
+    #[serde(default)]
+    pub upstream_id_candidates: Vec<UpstreamIdCandidate>,
 }
 
 /// 一条请求日志。
@@ -114,6 +139,12 @@ pub struct RequestLog {
     /// 失败时的错误说明（已脱敏、截断）。
     #[serde(default)]
     pub error: Option<String>,
+    /// 本机生成的请求 ID（响应头 `x-agents-router-request-id` 返回同一值）。
+    #[serde(default)]
+    pub request_id: Option<String>,
+    /// 会话标识（与请求入口解析出的会话标识一致）；旧日志为 `None`。
+    #[serde(default)]
+    pub session_key: Option<String>,
 }
 
 impl RequestLog {
@@ -137,6 +168,8 @@ impl RequestLog {
             losses: serde_json::to_string(&self.losses).ok(),
             attempts: serde_json::to_string(&self.attempts).unwrap_or_else(|_| "[]".to_owned()),
             error: self.error.clone(),
+            request_id: self.request_id.clone(),
+            session_key: self.session_key.clone(),
         }
     }
 
@@ -165,6 +198,8 @@ impl RequestLog {
                 .unwrap_or_default(),
             attempts: serde_json::from_str(&row.attempts).unwrap_or_default(),
             error: row.error,
+            request_id: row.request_id,
+            session_key: row.session_key,
         }
     }
 }
@@ -321,6 +356,78 @@ pub fn recent_logs(store: &Store, limit: usize) -> StoreResult<Vec<RequestLog>> 
     Ok(store.list_request_logs(limit)?.into_iter().map(RequestLog::from_row).collect())
 }
 
+/// 请求日志的一页（新的在前）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogPage {
+    /// 当前页的日志。
+    pub items: Vec<RequestLog>,
+    /// 符合筛选条件的总条数。
+    pub total: usize,
+    /// 未被筛选的全部日志条数。
+    pub all_total: usize,
+    /// 日志中出现过的厂商 id（去重、升序）。
+    pub vendor_ids: Vec<String>,
+}
+
+/// 按时间倒序分页读取请求日志，可按结果与厂商筛选；`session_key` 为 `Some` 时只取该会话
+/// 的请求（`Some("")` 表示未归属会话）。
+pub fn recent_logs_page(
+    store: &Store,
+    limit: usize,
+    offset: usize,
+    ok: Option<bool>,
+    vendor_id: Option<&str>,
+) -> StoreResult<LogPage> {
+    recent_logs_page_in_session(store, limit, offset, ok, vendor_id, None)
+}
+
+/// 同 [`recent_logs_page`]，附加会话范围过滤。
+pub fn recent_logs_page_in_session(
+    store: &Store,
+    limit: usize,
+    offset: usize,
+    ok: Option<bool>,
+    vendor_id: Option<&str>,
+    session_key: Option<&str>,
+) -> StoreResult<LogPage> {
+    let (rows, total, all_total) =
+        store.page_request_logs_in_session(limit, offset, ok, vendor_id, session_key)?;
+    let vendor_ids = store.list_log_vendor_ids()?;
+    Ok(LogPage {
+        items: rows.into_iter().map(RequestLog::from_row).collect(),
+        total,
+        all_total,
+        vendor_ids,
+    })
+}
+
+/// 按会话分组的一页：会话汇总与符合条件的会话总数。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogSessionPage {
+    /// 当前页的会话（最新在前）。
+    pub sessions: Vec<crate::store::SessionSummary>,
+    /// 符合条件的会话总数。
+    pub total: usize,
+    /// 未被筛选的全部日志条数。
+    pub all_total: usize,
+    /// 日志中出现过的厂商 id（去重、升序）。
+    pub vendor_ids: Vec<String>,
+}
+
+/// 按会话聚合分页：先按结果/厂商筛选过滤请求，再按会话分组。
+pub fn log_sessions_page(
+    store: &Store,
+    limit: usize,
+    offset: usize,
+    ok: Option<bool>,
+    vendor_id: Option<&str>,
+) -> StoreResult<LogSessionPage> {
+    let (sessions, total) = store.page_log_sessions(limit, offset, ok, vendor_id)?;
+    let all_total = store.page_request_logs(1, 0, None, None)?.1;
+    let vendor_ids = store.list_log_vendor_ids()?;
+    Ok(LogSessionPage { sessions, total, all_total, vendor_ids })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,8 +460,13 @@ mod tests {
                 first_byte_ms: Some(42),
                 replayed: false,
                 message: None,
+                upstream_request_id: None,
+                upstream_id_source: None,
+                upstream_id_candidates: Vec::new(),
             }],
             error: None,
+            request_id: None,
+            session_key: None,
         }
     }
 
@@ -451,6 +563,44 @@ mod tests {
         writer.clear().await.expect("清空");
         writer.flush().await;
         assert!(recent_logs(&store, 10).unwrap().is_empty(), "缓冲与已落库的全部清掉");
+    }
+
+    #[tokio::test]
+    async fn recent_logs_page_returns_items_totals_and_vendor_ids() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let now = Arc::new(AtomicI64::new(1_000_000));
+        let writer = LogWriter::spawn(Arc::clone(&store), clock_of(Arc::clone(&now)));
+        for (index, vendor) in ["A", "B", "A", "C"].iter().enumerate() {
+            let mut log = sample_log(1_000_000 + index as i64, &format!("m{index}"));
+            log.vendor_id = Some((*vendor).to_owned());
+            log.ok = index != 1;
+            writer.record(log);
+        }
+        writer.flush().await;
+
+        // 第 1 页：每页 2 条，新的在前，总数 4。
+        let page = recent_logs_page(&store, 2, 0, None, None).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.total, 4);
+        assert_eq!(page.all_total, 4);
+        assert_eq!(page.items[0].public_model, "m3", "新的在前");
+        assert_eq!(page.vendor_ids, vec!["A".to_owned(), "B".to_owned(), "C".to_owned()]);
+
+        // 第 2 页。
+        let page = recent_logs_page(&store, 2, 2, None, None).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.items[0].public_model, "m1");
+
+        // 结果筛选：成功 3 条。
+        let page = recent_logs_page(&store, 10, 0, Some(true), None).unwrap();
+        assert_eq!(page.items.len(), 3);
+        assert_eq!((page.total, page.all_total), (3, 4));
+
+        // 厂商筛选：A 的 2 条。
+        let page = recent_logs_page(&store, 10, 0, None, Some("A")).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!((page.total, page.all_total), (2, 4));
+        assert!(page.items.iter().all(|log| log.vendor_id.as_deref() == Some("A")));
     }
 
     #[tokio::test]

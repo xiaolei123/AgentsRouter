@@ -2,6 +2,8 @@
 import type {
   ConnectInfo,
   HealthIssue,
+  LogPage,
+  LogSessionPage,
   ModelSeries,
   ModelSeriesPoint,
   ModelSpeedView,
@@ -200,6 +202,79 @@ export const routeOverviewFixture: RouteOverview = {
   ],
 };
 
+export function logPageResponse(
+  logs: RequestLog[],
+  args: Record<string, unknown> | undefined,
+): LogPage {
+  const limit = typeof args?.limit === 'number' ? args.limit : 200;
+  const offset = typeof args?.offset === 'number' ? args.offset : 0;
+  const ok = typeof args?.ok === 'boolean' ? args.ok : null;
+  const vendorId = typeof args?.vendorId === 'string' ? args.vendorId : null;
+  const sessionKey = typeof args?.sessionKey === 'string' ? args.sessionKey : null;
+  const matched = logs.filter((log) => {
+    if (ok !== null && log.ok !== ok) return false;
+    if (vendorId !== null && log.vendor_id !== vendorId) return false;
+    if (sessionKey !== null && (log.session_key ?? '') !== sessionKey) return false;
+    return true;
+  });
+  const vendorIds = Array.from(
+    new Set(logs.map((log) => log.vendor_id).filter((id): id is string => Boolean(id))),
+  ).sort();
+  return {
+    items: matched.slice(offset, offset + limit),
+    total: matched.length,
+    all_total: logs.length,
+    vendor_ids: vendorIds,
+  };
+}
+
+export function logSessionPageResponse(
+  logs: RequestLog[],
+  args: Record<string, unknown> | undefined,
+): LogSessionPage {
+  const limit = typeof args?.limit === 'number' ? args.limit : 200;
+  const offset = typeof args?.offset === 'number' ? args.offset : 0;
+  const ok = typeof args?.ok === 'boolean' ? args.ok : null;
+  const vendorId = typeof args?.vendorId === 'string' ? args.vendorId : null;
+  const matched = logs.filter((log) => {
+    if (ok !== null && log.ok !== ok) return false;
+    if (vendorId !== null && log.vendor_id !== vendorId) return false;
+    return true;
+  });
+  const groups = new Map<string, RequestLog[]>();
+  for (const log of matched) {
+    const key = log.session_key ?? '';
+    const list = groups.get(key) ?? [];
+    list.push(log);
+    groups.set(key, list);
+  }
+  const sessions = Array.from(groups.entries())
+    .map(([key, list]) => {
+      const sorted = [...list].sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+      return {
+        session_key: key === '' ? null : key,
+        requests: list.length,
+        failed: list.filter((log) => !log.ok && !log.cancelled).length,
+        first_ts: Math.min(...list.map((log) => log.ts)),
+        last_ts: Math.max(...list.map((log) => log.ts)),
+        last_id: Math.max(...list.map((log) => log.id ?? 0)),
+        vendor_ids: Array.from(new Set(list.map((log) => log.vendor_id).filter((id): id is string => Boolean(id)))).sort(),
+        models: Array.from(new Set(list.map((log) => log.public_model))).sort(),
+        _sorted: sorted,
+      };
+    })
+    .sort((a, b) => b.last_id - a.last_id);
+  const vendorIds = Array.from(
+    new Set(logs.map((log) => log.vendor_id).filter((id): id is string => Boolean(id))),
+  ).sort();
+  return {
+    sessions: sessions.slice(offset, offset + limit).map(({ _sorted: _sorted, ...summary }) => summary),
+    total: sessions.length,
+    all_total: logs.length,
+    vendor_ids: vendorIds,
+  };
+}
+
 export const logsFixture: RequestLog[] = [
   {
     id: 2,
@@ -234,6 +309,9 @@ export const logsFixture: RequestLog[] = [
         first_byte_ms: 180,
         replayed: false,
         message: '余额不足',
+        upstream_request_id: 'req-a-1',
+        upstream_id_source: 'header:x-request-id',
+        upstream_id_candidates: [],
       },
       {
         vendor_id: 'v_b',
@@ -245,9 +323,16 @@ export const logsFixture: RequestLog[] = [
         first_byte_ms: 320,
         replayed: false,
         message: null,
+        upstream_request_id: null,
+        upstream_id_source: null,
+        upstream_id_candidates: [
+          { source: 'header:request-id', label: 'request-id', value: 'r-2' },
+        ],
       },
     ],
     error: null,
+    request_id: 'req_local_2',
+    session_key: 'sess-a',
   },
   {
     id: 1,
@@ -267,6 +352,8 @@ export const logsFixture: RequestLog[] = [
     losses: [],
     attempts: [],
     error: '未知模型: nope',
+    request_id: 'req_local_1',
+    session_key: 'sess-b',
   },
 ];
 
@@ -601,6 +688,29 @@ export const emptyStatsFixture: StatsSummary = (() => {
   };
 })();
 
+export const upstreamIdProbeFixture = {
+  protocol: 'chat_completions' as const,
+  method: 'POST',
+  url: 'https://api.a.example/v1/chat/completions',
+  request_headers: [
+    ['content-type', 'application/json'],
+    ['authorization', 'Bearer ****1234'],
+  ] as Array<[string, string]>,
+  request_body: '{\n  "model": "shared",\n  "messages": []\n}',
+  status: 200,
+  response_headers: [
+    ['content-type', 'application/json'],
+    ['x-request-id', 'up-req-1'],
+  ] as Array<[string, string]>,
+  response_body: '{\n  "id": "chatcmpl-1"\n}',
+  response_body_truncated: false,
+  detected_upstream_request_id: 'up-req-1',
+  upstream_id_source: 'header:x-request-id',
+  candidates: [],
+  rule: [],
+  error: null,
+};
+
 export const modelSpeedsFixture: ModelSpeedView[] = [
   { vendor_id: 'v_a', model_id: 'shared', current_tps: 192.3 },
   { vendor_id: 'v_b', model_id: 'shared', current_tps: 120 },
@@ -643,6 +753,12 @@ export function defaultHandlers(overrides: CommandHandlers = {}): CommandHandler
     save_route_rule: () => null,
     delete_route_rule: () => null,
     recent_logs: () => logsFixture,
+    recent_logs_page: (args) => logPageResponse(logsFixture, args),
+    log_sessions_page: (args) => logSessionPageResponse(logsFixture, args),
+    update_attempt_request_id: () => null,
+    probe_upstream_id: () => upstreamIdProbeFixture,
+    set_request_id_rule: (args) =>
+      vendorFixture({ id: String(args?.vendorId ?? 'v_a'), quirks: { ...vendorFixture().quirks, request_id_rules: { [String(args?.protocol ?? 'messages')]: (args?.rule as string[]) ?? [] } } }),
     clear_logs: () => null,
     today_usage: () => usageFixture,
     usage_stats: (args) => (args?.range === '7d' ? statsFixture7d : statsFixtureToday),

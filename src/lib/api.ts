@@ -3,8 +3,13 @@ import { callCommand } from '@/lib/shell';
 import { localTzOffsetMinutes } from '@/lib/time';
 import type {
   CatalogUpdate,
+  Protocol,
   ConnectInfo,
   HealthIssue,
+  LogPage,
+  LogPageQuery,
+  LogSessionPage,
+  LogSessionQuery,
   ModelOverride,
   ModelSpeedView,
   ModelView,
@@ -19,6 +24,7 @@ import type {
   Settings,
   StatsRange,
   StatsSummary,
+  UpstreamIdProbe,
   UsageSummary,
   Vendor,
   ModelView as Model,
@@ -70,16 +76,49 @@ export const api = {
 
   // 日志与用量（「今日」的日边界按本地时区：把本地偏移传给后端）
   recentLogs: (limit = 200) => callCommand<RequestLog[]>('recent_logs', { limit }),
+  recentLogsPage: (query: LogPageQuery) =>
+    callCommand<LogPage>('recent_logs_page', {
+      limit: query.limit,
+      offset: query.offset,
+      ok: query.ok,
+      vendorId: query.vendorId,
+      sessionKey: query.sessionKey ?? null,
+    }),
+  logSessionsPage: (query: LogSessionQuery) =>
+    callCommand<LogSessionPage>('log_sessions_page', {
+      limit: query.limit,
+      offset: query.offset,
+      ok: query.ok,
+      vendorId: query.vendorId,
+    }),
+  updateAttemptRequestId: (logId: number, attemptIndex: number, value: string | null, source: string | null) =>
+    callCommand<void>('update_attempt_request_id', {
+      logId,
+      attemptIndex,
+      value,
+      source,
+    }),
+  setRequestIdRule: (vendorId: string, protocol: Protocol, rule: string[]) =>
+    callCommand<Vendor>('set_request_id_rule', { vendorId, protocol, rule }),
   clearLogs: () => callCommand<void>('clear_logs'),
   todayUsage: () =>
     callCommand<UsageSummary>('today_usage', { tzOffsetMinutes: localTzOffsetMinutes() }),
-  usageStats: (range: StatsRange, vendorId: string | null = null, modelId: string | null = null) =>
+  usageStats: (
+    range: StatsRange,
+    vendorId: string | null = null,
+    modelId: string | null = null,
+    since: number | null = null,
+    until: number | null = null,
+  ) =>
     callCommand<StatsSummary>('usage_stats', {
       range,
       vendorId,
       modelId,
       tzOffsetMinutes: localTzOffsetMinutes(),
+      ...(range === 'custom' ? { since, until } : {}),
     }),
+  probeUpstreamId: (vendorId: string, modelId: string, protocol: Protocol) =>
+    callCommand<UpstreamIdProbe>('probe_upstream_id', { vendorId, modelId, protocol }),
   modelSpeeds: () => callCommand<ModelSpeedView[]>('model_speeds'),
 
   // 其它

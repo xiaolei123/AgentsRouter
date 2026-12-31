@@ -174,7 +174,7 @@ fn forward_event(app: &AppHandle, event: &ServiceEvent) {
             let _ = app.emit("vendor-health-changed", issues);
         }
         ServiceEvent::LogAppended(log) => {
-            let _ = app.emit("request-log-appended", log);
+            let _ = app.emit("request-log-appended", log.as_ref());
         }
         ServiceEvent::DiscoveryProgress(progress) => {
             let _ = app.emit("model-discovery-progress", progress);
@@ -289,6 +289,11 @@ pub fn run() {
             commands::save_route_rule,
             commands::delete_route_rule,
             commands::recent_logs,
+            commands::recent_logs_page,
+            commands::log_sessions_page,
+            commands::update_attempt_request_id,
+            commands::probe_upstream_id,
+            commands::set_request_id_rule,
             commands::clear_logs,
             commands::today_usage,
             commands::usage_stats,

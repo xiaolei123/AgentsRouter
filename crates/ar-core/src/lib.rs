@@ -34,6 +34,7 @@ pub mod snapshot;
 pub mod stats;
 pub mod store;
 pub mod upstream;
+pub mod upstream_id;
 
 /// 核心 crate 的统一错误类型。
 #[derive(Debug, thiserror::Error)]

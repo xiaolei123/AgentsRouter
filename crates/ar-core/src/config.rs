@@ -101,6 +101,11 @@ pub struct Quirks {
     /// 追加到每个上游请求的请求头。
     #[serde(default)]
     pub extra_headers: BTreeMap<String, String>,
+    /// 上游请求 ID 的提取规则，按协议标识（`chat_completions`、`responses`、`messages`）
+    /// 映射到字段路径列表（按优先级）。路径写法：`header:<头名>`、`body:<JSON 路径>`、
+    /// `sse:<JSON 路径>`；为空表示自动识别。
+    #[serde(default)]
+    pub request_id_rules: BTreeMap<String, Vec<String>>,
 }
 
 fn default_true() -> bool {
@@ -117,6 +122,7 @@ impl Default for Quirks {
             bearer_auth: false,
             models_path: None,
             extra_headers: BTreeMap::new(),
+            request_id_rules: BTreeMap::new(),
         }
     }
 }
@@ -372,7 +378,57 @@ pub fn validate_vendor(vendor: &Vendor) -> Result<(), CoreError> {
     if vendor.timeouts.total_ms == Some(0) {
         return Err(CoreError::Invalid("总超时必须大于 0，或留空表示不限制".into()));
     }
+    validate_request_id_rules(&vendor.quirks.request_id_rules)?;
     Ok(())
+}
+
+/// 校验上游请求 ID 提取规则：协议已知、数量与长度有界、路径格式合法。
+pub fn validate_request_id_rules(rules: &BTreeMap<String, Vec<String>>) -> Result<(), CoreError> {
+    for (protocol, paths) in rules {
+        if Protocol::parse(protocol).is_none() {
+            return Err(CoreError::Invalid(format!("请求 ID 规则的协议不认识: {protocol}")));
+        }
+        if paths.len() > 8 {
+            return Err(CoreError::Invalid("请求 ID 规则每个协议最多 8 条".into()));
+        }
+        for path in paths {
+            validate_request_id_path(path)?;
+        }
+    }
+    Ok(())
+}
+
+/// 校验单条上游请求 ID 路径（`header:<name>` / `body:<path>` / `sse:<path>`）。
+pub fn validate_request_id_path(path: &str) -> Result<(), CoreError> {
+    if path.len() > 200 {
+        return Err(CoreError::Invalid("请求 ID 规则路径过长".into()));
+    }
+    let Some((kind, rest)) = path.split_once(':') else {
+        return Err(CoreError::Invalid(format!(
+            "请求 ID 规则路径需要以 header:、body: 或 sse: 开头: {path}"
+        )));
+    };
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Err(CoreError::Invalid(format!("请求 ID 规则路径缺少字段: {path}")));
+    }
+    match kind {
+        "header" => {
+            if rest.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) {
+                return Err(CoreError::Invalid(format!("请求头名不合法: {rest}")));
+            }
+            Ok(())
+        }
+        "body" | "sse" => {
+            if !rest.starts_with('$') {
+                return Err(CoreError::Invalid(format!("JSON 路径需要以 $ 开头: {path}")));
+            }
+            Ok(())
+        }
+        _ => Err(CoreError::Invalid(format!(
+            "请求 ID 规则路径需要以 header:、body: 或 sse: 开头: {path}"
+        ))),
+    }
 }
 
 // ============================================================
@@ -595,6 +651,55 @@ mod tests {
         for bad in ["", "api.example.com", "ftp://api.example.com", "https://", "https://:443/x"] {
             assert!(normalize_base_url(bad).is_err(), "{bad:?} 应被拒绝");
         }
+    }
+
+    #[test]
+    fn request_id_rules_round_trip_and_validate() {
+        // 合法规则：按协议映射到若干路径。
+        let mut rules = BTreeMap::new();
+        rules.insert(
+            "messages".to_owned(),
+            vec!["header:x-request-id".to_owned(), "body:$.id".to_owned()],
+        );
+        rules.insert("chat_completions".to_owned(), vec!["sse:$.message.id".to_owned()]);
+        assert!(validate_request_id_rules(&rules).is_ok());
+
+        // 序列化往返保持兼容，缺省字段也能解析。
+        let quirks = Quirks { request_id_rules: rules.clone(), ..Quirks::default() };
+        let raw = serde_json::to_string(&quirks).unwrap();
+        let back: Quirks = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.request_id_rules, rules);
+        let legacy: Quirks = serde_json::from_str("{}").unwrap();
+        assert!(legacy.request_id_rules.is_empty(), "旧配置缺省为空（自动识别）");
+
+        // 协议不认识的规则、非法路径、空路径、超量都被拒绝。
+        let mut unknown = BTreeMap::new();
+        unknown.insert("unknown".to_owned(), vec!["header:x-request-id".to_owned()]);
+        assert!(validate_request_id_rules(&unknown).is_err());
+
+        for bad in ["x-request-id", "header:", "body:id", "sse:", "url:foo", "header:a b"] {
+            assert!(validate_request_id_path(bad).is_err(), "{bad:?} 应被拒绝");
+        }
+        for good in ["header:x-request-id", "body:$.id", "body:$.message.id", "sse:$.response.id"] {
+            assert!(validate_request_id_path(good).is_ok(), "{good:?} 应合法");
+        }
+
+        let mut too_many = BTreeMap::new();
+        too_many.insert(
+            "messages".to_owned(),
+            (0..9).map(|index| format!("header:x-{index}")).collect::<Vec<_>>(),
+        );
+        assert!(validate_request_id_rules(&too_many).is_err(), "每个协议最多 8 条");
+
+        // 厂商校验把规则校验串起来。
+        let mut vendor = valid_vendor();
+        vendor
+            .quirks
+            .request_id_rules
+            .insert("messages".to_owned(), vec!["header:x-request-id".to_owned()]);
+        assert!(validate_vendor(&vendor).is_ok());
+        vendor.quirks.request_id_rules.insert("messages".to_owned(), vec!["bad".to_owned()]);
+        assert!(validate_vendor(&vendor).is_err());
     }
 
     #[test]

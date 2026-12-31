@@ -41,7 +41,7 @@ const BODY_DRAIN_LIMIT: usize = 256 << 20;
 const PREFLIGHT_MAX_AGE: &str = "600";
 /// 跨源暴露给浏览器脚本的响应头。
 const EXPOSE_HEADERS: &str =
-    "x-agents-router-upstream, x-agents-router-fallback, x-agents-router-attempts";
+    "x-agents-router-upstream, x-agents-router-fallback, x-agents-router-attempts, x-agents-router-request-id";
 
 /// 启动服务失败的原因。
 #[derive(Debug, Clone, thiserror::Error)]
@@ -420,6 +420,12 @@ impl Gateway {
 // ============================================================
 
 async fn dispatch(State(inner): State<Arc<GatewayInner>>, request: Request) -> Response {
+    let request_id = crate::logs::generate_request_id();
+    let response = dispatch_inner(inner, request, &request_id).await;
+    with_request_id(response, &request_id)
+}
+
+async fn dispatch_inner(inner: Arc<GatewayInner>, request: Request, request_id: &str) -> Response {
     let (parts, body) = request.into_parts();
     let method = parts.method.clone();
     let path = parts.uri.path().to_owned();
@@ -537,7 +543,10 @@ async fn dispatch(State(inner): State<Arc<GatewayInner>>, request: Request) -> R
                 ));
             }
             let redactor = Redactor::from_snapshot(&snapshot);
-            let outcome = inner.engine.handle(protocol, &parts.headers, &value).await;
+            let outcome = inner
+                .engine
+                .handle_with_request_id(protocol, &parts.headers, &value, request_id)
+                .await;
             outcome_response(outcome, &redactor)
         }
         LocalRoute::CountTokens => {
@@ -774,6 +783,17 @@ fn with_common_headers(mut response: Response) -> Response {
     headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
     headers.insert("access-control-expose-headers", HeaderValue::from_static(EXPOSE_HEADERS));
     headers.insert("vary", HeaderValue::from_static("Origin"));
+    response
+}
+
+/// 给响应加上本机请求 ID。
+fn with_request_id(mut response: Response, request_id: &str) -> Response {
+    if let Ok(value) = HeaderValue::from_str(request_id) {
+        response.headers_mut().insert(
+            http::header::HeaderName::from_static(crate::failover::HEADER_REQUEST_ID),
+            value,
+        );
+    }
     response
 }
 

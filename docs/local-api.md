@@ -58,6 +58,7 @@ AR_STREAM_MODEL="你的模型名"
 | --- | --- |
 | `x-agents-router-upstream` | 实际服务的上游，格式为 `厂商 id/模型`，例如 `v_ab12cd34ef56/glm-4.6` |
 | `x-agents-router-fallback` | 是否发生切换：`true` 表示首选失败后由其它目标服务；`false` 表示首选直接成功 |
+| `x-agents-router-request-id` | 本机为这次请求生成的请求 ID（所有响应都带，含错误与提前拒绝） |
 
 全部失败时：
 

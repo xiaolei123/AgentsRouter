@@ -210,6 +210,38 @@ describe('VendorsPage（10.2）', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('厂商编辑的高级选项显示并清除上游请求 ID 规则', async () => {
+    shell.set('list_vendors', () => [
+      vendorFixture({
+        id: 'v_a',
+        name: '厂商甲',
+        quirks: {
+          ...vendorFixture().quirks,
+          request_id_rules: { messages: ['header:x-request-id'], chat_completions: ['body:$.id'] },
+        },
+      }),
+      vendorB(),
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<VendorsPage />);
+    const cardA = await screen.findByTestId('vendor-card-v_a');
+    await user.click(within(cardA).getByRole('button', { name: '编辑' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByText('高级选项（方言开关）'));
+
+    const rules = await within(dialog).findByTestId('vendor-request-id-rules');
+    expect(rules).toHaveTextContent('Messages');
+    expect(rules).toHaveTextContent('header:x-request-id');
+    expect(rules).toHaveTextContent('body:$.id');
+
+    await user.click(within(rules).getByRole('button', { name: '恢复自动识别' }));
+    expect(rules).toHaveTextContent('自动识别');
+    await user.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(shell.callsOf('save_vendor')).toHaveLength(1));
+    const saved = shell.callsOf('save_vendor')[0]?.vendor as Vendor;
+    expect(saved.quirks.request_id_rules).toEqual({});
+  });
+
   it('服务端校验失败时在表单内显示错误', async () => {
     shell.set('save_vendor', () => {
       throw { code: 'invalid', message: '代理地址需要以 http://、https://、socks5:// 或 socks5h:// 开头' };

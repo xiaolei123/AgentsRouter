@@ -10,17 +10,17 @@
   <img src="docs/assets/architecture-flow.svg" alt="任意 Agent 工具以任意协议接入 AgentsRouter 本地出口，自动转换协议并按厂商优先级路由与回退" width="100%">
 </p>
 
-> 当前版本：**v0.3.0** · Windows 10 / 11 x64 · macOS arm64
+> 当前版本：**v0.4.0** · Windows 10 / 11 x64 · macOS arm64
 
 ## 下载安装
 
-前往 [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest) 下载最新版本，或直接下载 v0.3.0：
+前往 [Releases](https://github.com/xiaolei123/AgentsRouter/releases/latest) 下载最新版本，或直接下载 v0.4.0：
 
 | 形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版（推荐，Windows） | [AgentsRouter_0.3.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-setup.exe) | 双击安装，按当前用户安装，无需管理员权限；自动创建开始菜单与桌面快捷方式 |
-| 便携版（Windows） | [AgentsRouter_0.3.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_x64-portable.zip) | 解压后直接运行 `AgentsRouter.exe`，无需安装 |
-| macOS（arm64） | [AgentsRouter_0.3.0_aarch64.dmg](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.3.0/AgentsRouter_0.3.0_aarch64.dmg) | 拖入「应用程序」；未做公证，首次打开需在「系统设置 → 隐私与安全性」里放行或被拦截时选择「仍要打开」 |
+| 安装版（推荐，Windows） | [AgentsRouter_0.4.0_x64-setup.exe](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.4.0/AgentsRouter_0.4.0_x64-setup.exe) | 双击安装，按当前用户安装，无需管理员权限；自动创建开始菜单与桌面快捷方式 |
+| 便携版（Windows） | [AgentsRouter_0.4.0_x64-portable.zip](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.4.0/AgentsRouter_0.4.0_x64-portable.zip) | 解压后直接运行 `AgentsRouter.exe`，无需安装 |
+| macOS（arm64） | [AgentsRouter_0.4.0_aarch64.dmg](https://github.com/xiaolei123/AgentsRouter/releases/download/v0.4.0/AgentsRouter_0.4.0_aarch64.dmg) | 拖入「应用程序」；未做公证，首次打开需在「系统设置 → 隐私与安全性」里放行或被拦截时选择「仍要打开」 |
 
 **系统要求**：Windows 10（1809 及以上）或 Windows 11，x64（需 WebView2 运行时，Windows 11 已内置）；macOS 13+，Apple Silicon（arm64）。
 
@@ -73,7 +73,7 @@
    打开「接入」页，复制接口地址和出口访问密钥，按对应的客户端指引填写；可以先用「通过出口发送测试」验证整条链路。四份详细指引也见 [docs/connect-guides.md](docs/connect-guides.md)。
 
 6. **查看日志与统计**  
-   「日志」页实时追加请求记录，展开可查看尝试轨迹、转换损失、Token 用量、首字耗时、缓存命中率与生成速度，顶部显示当日用量与整体缓存命中率。「统计」页按今日 / 近 7 天展示请求与 Token 趋势、失败类别与协议分布，支持按厂商和上游模型筛选，并给出缓存命中率、平均生成速度与平均耗时。
+   「日志」页实时追加请求记录，按每页 200 条分页查看（上一页 / 下一页）；可按「不分组 / 按会话分组」切换，会话分组先按当前筛选过滤请求再按会话聚合，展开会话查看该会话内的请求。展开单条日志可查看本机请求 ID、会话标识、尝试轨迹（含每次尝试的上游请求 ID 与来源）、转换损失、Token 用量、首字耗时、缓存命中率与生成速度。「统计」页按今日 / 近 7 天 / 自定义日期范围（可选单日或起止日期区间，最多 366 天）展示请求与 Token 趋势、失败类别与协议分布，支持按厂商和上游模型筛选，并给出缓存命中率、平均生成速度与平均耗时。模型页每个模型提供「探测上游请求 ID」：自动发送一次最小请求并列出实际发出的请求与收到的响应，在底部填写提取规则（`header:` / `body:` / `sse:` 路径），保存后对该厂商该协议之后的所有请求生效。
 
 ### 客户端接入速览
 
@@ -100,6 +100,8 @@
 - **数据目录**：`%APPDATA%\com.agentsrouter.desktop`，包含配置与请求日志数据库 `agents-router.db`、运行日志 `logs/agents-router.log.YYYY-MM-DD`、离线模型资料 `models-dev.json`。
 - **厂商密钥**：以明文形式保存在本机数据库，不会上传到其他位置；界面默认只显示末 4 位，可手动查看。添加或编辑厂商时界面会明确告知保存位置。
 - **日志脱敏**：请求日志与运行日志不包含密钥与对话内容；上游错误信息里的密钥会被脱敏，错误文本截断到 500 字符；请求日志最多保留 7 天或 5000 条。
+- **请求 ID**：每个响应都带 `x-agents-router-request-id`（本机生成的 `req_` 编号，与请求日志一致）；上游请求 ID 按「厂商 × 协议规则 > 内置候选响应头 > 响应体 id > 流首事件 id」自动识别并带来源，未识别时保存脱敏后的候选字段。在「模型」页点模型的「探测上游请求 ID」可查看一次真实请求与响应并填写/保存该厂商 × 协议的提取规则；也可在厂商编辑「高级选项」中查看并恢复自动识别。
+- **会话分组**：每个请求日志记录会话标识（客户端会话头 / 请求体字段 / 系统提示与前两条用户消息的哈希），可在日志页按会话聚合查看；旧日志归入「未归属会话」。
 - **不触碰其他应用**：应用不会修改 ZCode、Codex、Claude Code 等任何其他应用的配置文件。
 
 ## 常见问题
@@ -144,6 +146,7 @@ node scripts/make-portable.mjs
 
 ## 版本
 
+- **v0.4.0**：日志页分页（每页 200 条，上一页 / 下一页）与按会话分组；每条请求记录本机请求 ID（响应头 `x-agents-router-request-id`）与会话标识，尝试轨迹记录上游请求 ID 与来源；统计页支持自定义日期范围（单日或起止区间，最多 366 天）；模型页每个模型可「探测上游请求 ID」，查看真实发出/收到的数据并保存提取规则；日志页移除当日用量面板。
 - **v0.3.0**：统计页新增按模型的生成速度 / 缓存命中率 10 分钟时间线（今日）与小时时间线（近 7 天），悬停显示每个模型在该时间桶的读数；「今日」边界与时间轴改按本地时区，统计页每 60 秒自动刷新；出口 `GET /v1/models` 只返回公开模型名（`厂商/模型` 写法仍可路由、仍可按 id 查询）；macOS 上 Cmd+W 与点击关闭按钮一致（隐藏到托盘、程序坞图标移除）。
 - **v0.2.0**：新增缓存命中率与平均生成速度统计、统计页按厂商 / 模型筛选、模型列表实时速度、真实首字时间、厂商编辑弹窗模型勾选与刷新；关闭浏览器式刷新 / 检查 / 缩放 / 原生右键菜单，输入框提供应用内编辑菜单。
 - **v0.1.0**：首个公开版本，多厂商管理、自动故障转移、三种协议出口与本地用量统计完整可用。

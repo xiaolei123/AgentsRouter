@@ -32,6 +32,8 @@ function log(overrides: Partial<RequestLog> = {}): RequestLog {
     losses: [],
     attempts: [],
     error: null,
+    request_id: null,
+    session_key: null,
     ...overrides,
   };
 }

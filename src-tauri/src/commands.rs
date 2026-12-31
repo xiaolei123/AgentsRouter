@@ -9,12 +9,12 @@ use ar_core::config::{ModelOverride, RouteRule, Settings, Vendor};
 use ar_core::discovery::RefreshOutcome;
 use ar_core::health::ScopeReport;
 use ar_core::live::ModelSpeedView;
-use ar_core::logs::RequestLog;
+use ar_core::logs::{LogPage, RequestLog};
 use ar_core::presets::Preset;
 use ar_core::runlog::RunLogGuard;
 use ar_core::service::{
     CatalogUpdate, ConnectInfo, ModelView, OutletTestResult, RouteOverview, ServerStatus, Service,
-    ServiceError, ServiceEvent,
+    ServiceError, ServiceEvent, UpstreamIdProbe,
 };
 use ar_core::stats::StatsSummary;
 use ar_core::store::UsageSummary;
@@ -287,6 +287,74 @@ pub fn recent_logs(state: State<'_, AppState>, limit: Option<usize>) -> CmdResul
 }
 
 #[tauri::command]
+pub fn recent_logs_page(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+    ok: Option<bool>,
+    vendor_id: Option<String>,
+    session_key: Option<String>,
+) -> CmdResult<LogPage> {
+    let limit = limit.unwrap_or(200).clamp(1, 5000);
+    let vendor = vendor_id.as_deref().filter(|value| !value.is_empty());
+    let session = session_key.as_deref();
+    state.service()?.recent_logs_page(limit, offset.unwrap_or(0), ok, vendor, session)
+}
+
+#[tauri::command]
+pub fn log_sessions_page(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+    ok: Option<bool>,
+    vendor_id: Option<String>,
+) -> CmdResult<ar_core::logs::LogSessionPage> {
+    let limit = limit.unwrap_or(200).clamp(1, 5000);
+    let vendor = vendor_id.as_deref().filter(|value| !value.is_empty());
+    state.service()?.log_sessions_page(limit, offset.unwrap_or(0), ok, vendor)
+}
+
+#[tauri::command]
+pub fn update_attempt_request_id(
+    state: State<'_, AppState>,
+    log_id: i64,
+    attempt_index: usize,
+    value: Option<String>,
+    source: Option<String>,
+) -> CmdResult<()> {
+    state.service()?.update_attempt_request_id(
+        log_id,
+        attempt_index,
+        value.as_deref(),
+        source.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub async fn probe_upstream_id(
+    state: State<'_, AppState>,
+    vendor_id: String,
+    model_id: String,
+    protocol: String,
+) -> CmdResult<UpstreamIdProbe> {
+    let protocol = ar_core::protocol::Protocol::parse(&protocol)
+        .ok_or_else(|| ServiceError::new("invalid", format!("不认识的协议: {protocol}")))?;
+    state.service()?.probe_upstream_id(&vendor_id, &model_id, protocol).await
+}
+
+#[tauri::command]
+pub fn set_request_id_rule(
+    state: State<'_, AppState>,
+    vendor_id: String,
+    protocol: String,
+    rule: Vec<String>,
+) -> CmdResult<Vendor> {
+    let protocol = ar_core::protocol::Protocol::parse(&protocol)
+        .ok_or_else(|| ServiceError::new("invalid", format!("不认识的协议: {protocol}")))?;
+    state.service()?.set_request_id_rule(&vendor_id, protocol, &rule)
+}
+
+#[tauri::command]
 pub async fn clear_logs(state: State<'_, AppState>) -> CmdResult<()> {
     let service = state.service()?;
     service.clear_logs().await
@@ -308,13 +376,28 @@ pub fn usage_stats(
     vendor_id: Option<String>,
     model_id: Option<String>,
     tz_offset_minutes: Option<i32>,
+    since: Option<i64>,
+    until: Option<i64>,
 ) -> CmdResult<StatsSummary> {
-    state.service()?.usage_stats_filtered_with_tz(
-        &range,
-        vendor_id.as_deref(),
-        model_id.as_deref(),
-        tz_offset_minutes.unwrap_or(0),
-    )
+    if range == "custom" {
+        let (Some(since), Some(until)) = (since, until) else {
+            return Err(ServiceError::new("invalid", "自定义范围需要提供起止时间"));
+        };
+        state.service()?.usage_stats_custom(
+            since,
+            until,
+            vendor_id.as_deref(),
+            model_id.as_deref(),
+            tz_offset_minutes.unwrap_or(0),
+        )
+    } else {
+        state.service()?.usage_stats_filtered_with_tz(
+            &range,
+            vendor_id.as_deref(),
+            model_id.as_deref(),
+            tz_offset_minutes.unwrap_or(0),
+        )
+    }
 }
 
 #[tauri::command]

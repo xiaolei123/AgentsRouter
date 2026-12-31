@@ -13,6 +13,7 @@ import { StackedBarChart, type StackedPoint, type StackedSeries } from '@/compon
 import { Card, CardDescription, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
 import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Notice } from '@/components/ui/Notice';
 import { Segmented } from '@/components/ui/Segmented';
@@ -52,6 +53,28 @@ const SERIES_COLOR_COUNT = 9;
 
 const chart = (index: number) => `var(--ar-chart-${index})`;
 const STATUS_COLORS = { ok: chart(2), failed: chart(4), cancelled: chart(3) };
+
+/** 本地日期输入框的值（YYYY-MM-DD）。 */
+function dateInputValue(seconds: number): string {
+  const date = new Date(seconds * 1000);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** 本地日期（YYYY-MM-DD）当天零点的 Unix 秒；解析失败返回 null。 */
+function localDateStart(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return null;
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null;
+  }
+  return Math.floor(date.getTime() / 1000);
+}
 const TOKEN_COLORS = {
   input: chart(1),
   output: chart(2),
@@ -150,10 +173,25 @@ function breakdownItems(
 }
 
 export function StatsPage() {
+  const today = dateInputValue(Math.floor(Date.now() / 1000));
   const [range, setRange] = useState<StatsRange>('today');
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(today);
+  const [dateError, setDateError] = useState<string | null>(null);
   const [vendorFilter, setVendorFilter] = useState('all');
   const [modelFilter, setModelFilter] = useState('all');
-  const statsQuery = useStatsQuery(range, vendorFilter, modelFilter);
+  const since = range === 'custom' ? localDateStart(startDate) : null;
+  const until =
+    range === 'custom'
+      ? (() => {
+          const end = localDateStart(endDate);
+          return end === null ? null : end + 86_400;
+        })()
+      : null;
+  const customValid =
+    range !== 'custom' ||
+    (since !== null && until !== null && until > since && until - since <= 366 * 86_400);
+  const statsQuery = useStatsQuery(range, vendorFilter, modelFilter, since, until, customValid);
   const vendorsQuery = useVendorsQuery();
   const modelsQuery = useModelsQuery();
   const vendors = vendorsQuery.data ?? EMPTY_VENDORS;
@@ -176,7 +214,10 @@ export function StatsPage() {
 
   // 按模型时间线：固定横轴（今日 144 个 10 分钟桶 / 近 7 天 168 个小时桶），每个上游模型一条线。
   // 比率沿用现有口径：速度 = 输出 ÷ 生成耗时（只计符合条件的流式成功请求），命中率 = 缓存读取 ÷ 输入。
-  const seriesUnit = range === 'today' ? t('stats.seriesUnit10m') : t('stats.seriesUnit1h');
+  const seriesUnit =
+    (summary?.bucket_secs ?? (range === 'today' ? 600 : 3600)) === 600
+      ? t('stats.seriesUnit10m')
+      : t('stats.seriesUnit1h');
   const modelSeriesData = useMemo(() => {
     const bucketSecs = summary?.bucket_secs ?? (range === 'today' ? 600 : 3600);
     const since = summary?.since ?? 0;
@@ -271,7 +312,8 @@ export function StatsPage() {
       color: PROTOCOL_COLORS[item.protocol],
     }));
 
-  const unit = range === 'today' ? t('stats.unitHour') : t('stats.unitDay');
+  const isHourly = summary ? summary.timeline.length <= 24 : range === 'today';
+  const unit = isHourly ? t('stats.unitHour') : t('stats.unitDay');
   const isEmpty = summary !== undefined && summary.requests === 0;
 
   return (
@@ -283,10 +325,14 @@ export function StatsPage() {
             <Segmented
               ariaLabel="统计范围"
               value={range}
-              onChange={setRange}
+              onChange={(value) => {
+                setDateError(null);
+                setRange(value);
+              }}
               options={[
                 { value: 'today', label: t('stats.rangeToday') },
                 { value: '7d', label: t('stats.range7d') },
+                { value: 'custom', label: t('stats.rangeCustom') },
               ]}
             />
             <Button
@@ -303,6 +349,38 @@ export function StatsPage() {
       />
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
+        {range === 'custom' ? (
+          <>
+            <div className="w-40">
+              <Field htmlFor="stats-start-date" label={t('stats.startDate')}>
+                <Input
+                  id="stats-start-date"
+                  type="date"
+                  value={startDate}
+                  max={endDate}
+                  onChange={(event) => {
+                    setDateError(null);
+                    setStartDate(event.target.value);
+                  }}
+                />
+              </Field>
+            </div>
+            <div className="w-40">
+              <Field htmlFor="stats-end-date" label={t('stats.endDate')}>
+                <Input
+                  id="stats-end-date"
+                  type="date"
+                  value={endDate}
+                  min={startDate}
+                  onChange={(event) => {
+                    setDateError(null);
+                    setEndDate(event.target.value);
+                  }}
+                />
+              </Field>
+            </div>
+          </>
+        ) : null}
         <div className="w-44">
           <Field htmlFor="stats-vendor-filter" label={t('stats.filterVendor')}>
             <NativeSelect
@@ -339,6 +417,18 @@ export function StatsPage() {
           </Field>
         </div>
       </div>
+
+      {range === 'custom' && !customValid ? (
+        <Notice tone="danger" role="alert" className="mb-4" data-testid="stats-date-error">
+          {t('stats.dateInvalid')}
+        </Notice>
+      ) : null}
+
+      {dateError ? (
+        <Notice tone="danger" role="alert" className="mb-4">
+          {dateError}
+        </Notice>
+      ) : null}
 
       {statsQuery.isError ? (
         <Notice tone="danger" role="alert" className="mb-4">

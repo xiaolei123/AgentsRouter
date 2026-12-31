@@ -404,3 +404,59 @@ describe('StatsPage 统计图表', () => {
     });
   });
 });
+
+describe('StatsPage 自定义日期范围', () => {
+  beforeEach(() => {
+    shell.install(defaultHandlers());
+  });
+
+  it('选择自定义后按日期查询，并把本地日期的起止秒传给后端', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<StatsPage />);
+    await screen.findByTestId('metric-requests');
+
+    await user.click(screen.getByRole('button', { name: '自定义' }));
+    const startInput = await screen.findByLabelText('开始日期');
+    const endInput = screen.getByLabelText('结束日期');
+    // 默认是今天；改成 12-01 到 12-08（本地日期）。
+    await user.clear(startInput);
+    await user.type(startInput, '2026-12-01');
+    await user.clear(endInput);
+    await user.type(endInput, '2026-12-08');
+
+    await waitFor(() => {
+      const calls = shell.callsOf('usage_stats');
+      const last = calls.at(-1) as Record<string, unknown> | undefined;
+      expect(last).toMatchObject({ range: 'custom', vendorId: null, modelId: null });
+      expect(typeof last?.since).toBe('number');
+      expect(typeof last?.until).toBe('number');
+    });
+    const call = shell.callsOf('usage_stats').at(-1) as Record<string, unknown>;
+    const since = Number(call.since);
+    const until = Number(call.until);
+    expect(new Date(since * 1000).getFullYear()).toBe(2026);
+    expect(new Date(since * 1000).getMonth()).toBe(11);
+    expect(new Date(since * 1000).getDate()).toBe(1);
+    expect(new Date((until - 1) * 1000).getMonth()).toBe(11);
+    expect(new Date((until - 1) * 1000).getDate()).toBe(8);
+    expect(until - since).toBe(8 * 86_400);
+  });
+
+  it('结束日期早于开始日期时提示且不查询', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<StatsPage />);
+    await screen.findByTestId('metric-requests');
+    await user.click(screen.getByRole('button', { name: '自定义' }));
+    const startInput = await screen.findByLabelText('开始日期');
+    const endInput = screen.getByLabelText('结束日期');
+    await user.clear(startInput);
+    await user.type(startInput, '2026-12-08');
+    await user.clear(endInput);
+    await user.type(endInput, '2026-12-01');
+    expect(await screen.findByTestId('stats-date-error')).toHaveTextContent('结束日期必须晚于或等于开始日期');
+    // 非法范围内不再发起新的查询。
+    const before = shell.callsOf('usage_stats').length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shell.callsOf('usage_stats').length).toBe(before);
+  });
+});

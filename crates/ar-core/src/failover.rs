@@ -34,7 +34,7 @@ use crate::failure::FailureClass;
 use crate::health::{Admission, Health, LastFailure};
 use crate::ir::{Loss, Usage};
 use crate::live::{LiveGuard, LiveHandle, LiveRegistry};
-use crate::logs::{AttemptLog, LogSink, RequestLog};
+use crate::logs::{AttemptLog, LogSink, RequestLog, UpstreamIdCandidate};
 use crate::model_catalog::CatalogState;
 use crate::protocol::common::{now_secs, UpstreamContext, WriterSettings};
 use crate::protocol::convert::{self, StreamDecoder, StreamEncoder};
@@ -47,6 +47,7 @@ use crate::snapshot::{ConfigSnapshot, ConfigState};
 use crate::upstream::client::ClientRegistry;
 use crate::upstream::models::apply_auth;
 use crate::upstream::transport::{self, Timeouts, TransportError};
+use crate::upstream_id::{UpstreamIdCapture, UpstreamIdResult};
 
 /// 提交前缓冲的上限：超过它立即提交，不再等待"有效内容"。
 pub const PRIME_BUFFER_LIMIT: usize = 256 * 1024;
@@ -63,6 +64,8 @@ pub const HEADER_UPSTREAM: &str = "x-agents-router-upstream";
 pub const HEADER_FALLBACK: &str = "x-agents-router-fallback";
 /// 响应头：全部失败时的尝试轨迹。
 pub const HEADER_ATTEMPTS: &str = "x-agents-router-attempts";
+/// 响应头：本机为这次请求生成的请求 ID（所有响应都带）。
+pub const HEADER_REQUEST_ID: &str = "x-agents-router-request-id";
 
 // ============================================================
 // 被拒参数缓存
@@ -172,6 +175,12 @@ pub struct AttemptTrace {
     pub first_byte_ms: Option<u64>,
     /// 是否来自探测窗口的回放（没有真实请求）。
     pub replayed: bool,
+    /// 上游返回的请求 ID（已脱敏、截断）。
+    pub upstream_request_id: Option<String>,
+    /// 上游请求 ID 的来源。
+    pub upstream_id_source: Option<String>,
+    /// 未识别时的候选字段快照。
+    pub upstream_id_candidates: Vec<UpstreamIdCandidate>,
 }
 
 /// 提交后的流：`initial` 是提交时立即发出的缓冲帧，之后从 `receiver` 取。
@@ -352,6 +361,8 @@ impl Engine {
         started: Instant,
         status: u16,
         error: &str,
+        request_id: &str,
+        session_key: &str,
     ) {
         let Some(sink) = &self.logs else {
             return;
@@ -364,17 +375,32 @@ impl Engine {
             protocol,
             model.to_owned(),
             stream,
+            request_id.to_owned(),
+            session_key.to_owned(),
         );
         ctx.record_final(status, false, false, None, None, None, &[], &[], Some(error));
     }
 
-    /// 处理一次客户端请求。
+    /// 处理一次客户端请求（自动生成本机请求 ID）。
     pub async fn handle(
         &self,
         client_protocol: Protocol,
         headers: &HeaderMap,
         raw_body: &Value,
     ) -> Outcome {
+        let request_id = crate::logs::generate_request_id();
+        self.handle_with_request_id(client_protocol, headers, raw_body, &request_id).await
+    }
+
+    /// 处理一次客户端请求，使用调用方生成的请求 ID（网关入口会提前生成并在响应头返回）。
+    pub async fn handle_with_request_id(
+        &self,
+        client_protocol: Protocol,
+        headers: &HeaderMap,
+        raw_body: &Value,
+        request_id: &str,
+    ) -> Outcome {
+        let request_id = request_id.to_owned();
         let request_started = Instant::now();
         // 1. 解析请求为统一表示（同协议透传时也会解析，用于会话哈希与校验）。
         let (ir, parse_losses) = match convert::parse_request(client_protocol, raw_body) {
@@ -389,6 +415,9 @@ impl Engine {
                 };
             }
         };
+
+        // 会话标识：无论是否启用粘性都计算并记入日志，供按会话分组使用。
+        let session_key = extract_session_key(headers, raw_body, &ir);
 
         // 2. 解析模型名；未知模型时按策略触发一次节流后的刷新再判定。
         let snapshot = self.config.snapshot();
@@ -412,6 +441,8 @@ impl Engine {
                                 request_started,
                                 404,
                                 &again.to_string(),
+                                &request_id,
+                                &session_key,
                             );
                             return outcome;
                         }
@@ -426,6 +457,8 @@ impl Engine {
                         request_started,
                         404,
                         &route_error.to_string(),
+                        &request_id,
+                        &session_key,
                     );
                     return outcome;
                 }
@@ -436,7 +469,6 @@ impl Engine {
 
         // 3. 会话粘性：只调整顺序。
         let settings = snapshot.settings.clone();
-        let session_key = extract_session_key(headers, raw_body, &ir);
         let session = if settings.session_affinity {
             let key = session_key.as_str();
             targets = self
@@ -485,6 +517,8 @@ impl Engine {
                     request_started,
                     404,
                     &error.to_string(),
+                    &request_id,
+                    &session_key,
                 );
                 return outcome;
             };
@@ -509,6 +543,8 @@ impl Engine {
                             client_protocol,
                             ir.model.clone(),
                             ir.stream,
+                            request_id.clone(),
+                            session_key.clone(),
                         );
                         ctx.record_final(
                             status,
@@ -538,6 +574,8 @@ impl Engine {
             client_protocol,
             ir.model.clone(),
             ir.stream,
+            request_id.clone(),
+            session_key.clone(),
         ));
         let mut live_guard: Option<LiveGuard> = None;
 
@@ -652,7 +690,7 @@ impl Engine {
                     .await;
                 let duration_ms = started.elapsed().as_millis() as u64;
                 match result {
-                    AttemptResult::Succeeded { outcome, first_byte_ms, usage } => {
+                    AttemptResult::Succeeded { outcome, first_byte_ms, usage, upstream_id } => {
                         self.health.record_success(&target.health_ref());
                         if let Some(session) = &session {
                             self.sessions.bind(session, &target.vendor_id);
@@ -667,10 +705,14 @@ impl Engine {
                             duration_ms,
                             first_byte_ms: Some(first_byte_ms),
                             replayed: false,
+                            upstream_request_id: upstream_id.id,
+                            upstream_id_source: upstream_id.source,
+                            upstream_id_candidates: upstream_id.candidates,
                         });
                         let fallback = primary_target.as_ref() != Some(target);
                         let headers = success_headers(target, fallback);
                         tracing::info!(
+                            request_id = %request_id,
                             model = %ir.model,
                             vendor = %target.vendor_id,
                             upstream_model = %target.upstream_model,
@@ -732,7 +774,7 @@ impl Engine {
                         }
                         return decorate(outcome, headers);
                     }
-                    AttemptResult::Failed { failure, first_byte_ms } => {
+                    AttemptResult::Failed { failure, first_byte_ms, upstream_id } => {
                         if failure.class == FailureClass::RequestFault {
                             // 明确拒绝可选参数：去掉后对同一目标重试一次；这次失败不记健康度。
                             if let Some(param) = &failure.rejected_param {
@@ -748,6 +790,7 @@ impl Engine {
                             }
                             // 其他"请求本身的问题"：不切换、不冷却，原样返回客户端。
                             tracing::warn!(
+                                request_id = %request_id,
                                 model = %ir.model,
                                 vendor = %target.vendor_id,
                                 class = failure.class.as_str(),
@@ -769,6 +812,9 @@ impl Engine {
                                 duration_ms,
                                 first_byte_ms,
                                 replayed: false,
+                                upstream_request_id: upstream_id.id,
+                                upstream_id_source: upstream_id.source,
+                                upstream_id_candidates: upstream_id.candidates,
                             });
                             guard.finish(
                                 status,
@@ -785,6 +831,7 @@ impl Engine {
                         }
                         // 其他类别：记入健康度，记下首选失败，继续下一个目标。
                         tracing::debug!(
+                            request_id = %request_id,
                             model = %ir.model,
                             vendor = %target.vendor_id,
                             upstream_model = %target.upstream_model,
@@ -810,6 +857,9 @@ impl Engine {
                             duration_ms,
                             first_byte_ms,
                             replayed: false,
+                            upstream_request_id: upstream_id.id,
+                            upstream_id_source: upstream_id.source,
+                            upstream_id_candidates: upstream_id.candidates,
                         });
                         if first_failure.is_none() {
                             first_failure = Some(failure);
@@ -823,6 +873,7 @@ impl Engine {
         // 6. 全部失败：返回首选目标的失败结果与尝试轨迹。
         let error_message = first_failure.as_ref().map(|failure| failure.message.clone());
         tracing::warn!(
+            request_id = %request_id,
             model = %ir.model,
             attempts = all_traces.len(),
             error = %error_message.as_deref().map(|text| redactor.sanitize(text)).unwrap_or_default(),
@@ -900,6 +951,14 @@ impl Engine {
         report: oneshot::Sender<PumpReport>,
     ) -> AttemptResult {
         let started = Instant::now();
+        let mut id_capture = UpstreamIdCapture::new(
+            vendor
+                .quirks
+                .request_id_rules
+                .get(target.protocol.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
         let client = match self.clients.client_for(vendor) {
             Ok(client) => client,
             Err(error) => {
@@ -909,6 +968,7 @@ impl Engine {
                         target.protocol,
                     ),
                     first_byte_ms: None,
+                    upstream_id: id_capture.finalize(),
                 };
             }
         };
@@ -916,6 +976,7 @@ impl Engine {
             return AttemptResult::Failed {
                 failure: FailureRecord::from_unknown("厂商缺少该协议端点", target.protocol),
                 first_byte_ms: None,
+                upstream_id: id_capture.finalize(),
             };
         };
         let timeouts = Timeouts::from_config(&vendor.timeouts);
@@ -931,10 +992,13 @@ impl Engine {
                 return AttemptResult::Failed {
                     failure: FailureRecord::from_transport(&error, target.protocol),
                     first_byte_ms: None,
+                    upstream_id: id_capture.finalize(),
                 };
             }
         };
         let headers_ms = started.elapsed().as_millis() as u64;
+        let request_redactor = Redactor::from_snapshot(snapshot);
+        id_capture.capture_headers(&response.headers, &request_redactor);
         let status = response.status;
         let content_type = response
             .headers
@@ -957,6 +1021,10 @@ impl Engine {
                 ..ErrorSignal::default()
             };
             let classification = classify::classify(&signal);
+            let error_json: Option<Value> = serde_json::from_slice(&bytes).ok();
+            if let Some(json) = &error_json {
+                id_capture.capture_body(json, &request_redactor);
+            }
             return AttemptResult::Failed {
                 failure: FailureRecord::from_classification(
                     classification,
@@ -964,6 +1032,7 @@ impl Engine {
                     Some((status, content_type, bytes)),
                 ),
                 first_byte_ms: Some(headers_ms),
+                upstream_id: id_capture.finalize(),
             };
         }
 
@@ -979,10 +1048,21 @@ impl Engine {
                 request_started,
                 live,
                 report,
+                id_capture,
             )
             .await
         } else {
-            self.read_json_success(client_protocol, ir, vendor, target, response, headers_ms).await
+            self.read_json_success(
+                client_protocol,
+                ir,
+                vendor,
+                target,
+                snapshot,
+                response,
+                headers_ms,
+                id_capture,
+            )
+            .await
         }
     }
 
@@ -1024,21 +1104,26 @@ impl Engine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn read_json_success(
         &self,
         client_protocol: Protocol,
         ir: &crate::ir::ChatRequest,
         vendor: &crate::config::Vendor,
         target: &Target,
+        snapshot: &ConfigSnapshot,
         response: transport::TransportResponse,
         headers_ms: u64,
+        mut id_capture: UpstreamIdCapture,
     ) -> AttemptResult {
+        let redactor = Redactor::from_snapshot(snapshot);
         let bytes = match response.read_to_end(NON_STREAM_BODY_LIMIT).await {
             Ok(bytes) => bytes,
             Err(error) => {
                 return AttemptResult::Failed {
                     failure: FailureRecord::from_transport(&error, target.protocol),
                     first_byte_ms: Some(headers_ms),
+                    upstream_id: id_capture.finalize(),
                 };
             }
         };
@@ -1047,8 +1132,10 @@ impl Engine {
             return AttemptResult::Failed {
                 failure: FailureRecord::from_unknown("上游响应不是合法 JSON", target.protocol),
                 first_byte_ms: Some(headers_ms),
+                upstream_id: id_capture.finalize(),
             };
         };
+        id_capture.capture_body(&json, &redactor);
         match self.convert_json_response(client_protocol, ir, vendor, target, &json, &text) {
             Ok(body) => {
                 let usage =
@@ -1057,11 +1144,14 @@ impl Engine {
                     outcome: Outcome::Json { status: 200, body, headers: HeaderMap::new() },
                     first_byte_ms: headers_ms,
                     usage,
+                    upstream_id: id_capture.finalize(),
                 }
             }
-            Err(failure) => {
-                AttemptResult::Failed { failure: *failure, first_byte_ms: Some(headers_ms) }
-            }
+            Err(failure) => AttemptResult::Failed {
+                failure: *failure,
+                first_byte_ms: Some(headers_ms),
+                upstream_id: id_capture.finalize(),
+            },
         }
     }
 
@@ -1080,8 +1170,9 @@ impl Engine {
         request_started: Instant,
         live: Option<LiveHandle>,
         report: oneshot::Sender<PumpReport>,
+        mut id_capture: UpstreamIdCapture,
     ) -> AttemptResult {
-        let _ = snapshot;
+        let redactor = Redactor::from_snapshot(snapshot);
         let is_event_stream = content_type_of(&response.headers).contains("text/event-stream");
         if !is_event_stream {
             // 上游忽略了 stream（返回普通 JSON）：读完整个响应，按非流式成功处理，
@@ -1092,6 +1183,7 @@ impl Engine {
                     return AttemptResult::Failed {
                         failure: FailureRecord::from_transport(&error, target.protocol),
                         first_byte_ms: Some(headers_ms),
+                        upstream_id: id_capture.finalize(),
                     };
                 }
             };
@@ -1100,8 +1192,10 @@ impl Engine {
                 return AttemptResult::Failed {
                     failure: FailureRecord::from_unknown("上游响应不是合法 JSON", target.protocol),
                     first_byte_ms: Some(headers_ms),
+                    upstream_id: id_capture.finalize(),
                 };
             };
+            id_capture.capture_body(&json, &redactor);
             if let Some(signal) = classify::detect_2xx_error(target.protocol, &json, &text) {
                 let classification = classify::classify(&signal);
                 return AttemptResult::Failed {
@@ -1111,6 +1205,7 @@ impl Engine {
                         None,
                     ),
                     first_byte_ms: Some(headers_ms),
+                    upstream_id: id_capture.finalize(),
                 };
             }
             let events = if client_protocol == target.protocol {
@@ -1127,6 +1222,7 @@ impl Engine {
                                 target.protocol,
                             ),
                             first_byte_ms: Some(headers_ms),
+                            upstream_id: id_capture.finalize(),
                         };
                     }
                 }
@@ -1140,6 +1236,7 @@ impl Engine {
                                 target.protocol,
                             ),
                             first_byte_ms: Some(headers_ms),
+                            upstream_id: id_capture.finalize(),
                         };
                     }
                 }
@@ -1178,6 +1275,7 @@ impl Engine {
                 },
                 first_byte_ms: headers_ms,
                 usage: None,
+                upstream_id: id_capture.finalize(),
             };
         }
 
@@ -1251,6 +1349,7 @@ impl Engine {
                                 return AttemptResult::Failed {
                                     failure,
                                     first_byte_ms: Some(headers_ms),
+                                    upstream_id: id_capture.finalize(),
                                 };
                             }
                         }
@@ -1262,7 +1361,11 @@ impl Engine {
                     ended = true;
                     let failure = FailureRecord::from_transport(&error, target.protocol);
                     if !committed {
-                        return AttemptResult::Failed { failure, first_byte_ms: Some(headers_ms) };
+                        return AttemptResult::Failed {
+                            failure,
+                            first_byte_ms: Some(headers_ms),
+                            upstream_id: id_capture.finalize(),
+                        };
                     }
                     post_error = Some(failure.message.clone());
                     after_commit.extend(convert::error_frames(
@@ -1275,6 +1378,7 @@ impl Engine {
                 Some(Ok(bytes)) => {
                     let mut stop = false;
                     for event in parser.push(&bytes) {
+                        id_capture.capture_sse(target.protocol, &event, &redactor);
                         match tap.push(&event) {
                             TapStep::Frames { frames, substantive, output_chars } => {
                                 let now = Instant::now();
@@ -1321,6 +1425,7 @@ impl Engine {
                                 return AttemptResult::Failed {
                                     failure,
                                     first_byte_ms: Some(headers_ms),
+                                    upstream_id: id_capture.finalize(),
                                 };
                             }
                             TapStep::Empty => {}
@@ -1342,9 +1447,11 @@ impl Engine {
             return AttemptResult::Failed {
                 failure: FailureRecord::from_unknown("上游没有返回任何内容", target.protocol),
                 first_byte_ms: Some(headers_ms),
+                upstream_id: id_capture.finalize(),
             };
         }
 
+        let upstream_id = id_capture.finalize();
         let (tx, rx) = mpsc::channel::<String>(64);
         let report = report.take();
         if !ended {
@@ -1385,6 +1492,7 @@ impl Engine {
             },
             first_byte_ms: headers_ms,
             usage: None,
+            upstream_id,
         }
     }
 
@@ -1461,10 +1569,15 @@ impl Engine {
 // ============================================================
 
 enum AttemptResult {
-    /// 成功：交给客户端的响应（非流式已完整，或流式已提交）、首字节耗时与用量。
-    Succeeded { outcome: Outcome, first_byte_ms: u64, usage: Option<Usage> },
-    /// 失败：失败记录与首字节耗时（收到响应头之前失败时为 None）。
-    Failed { failure: FailureRecord, first_byte_ms: Option<u64> },
+    /// 成功：交给客户端的响应（非流式已完整，或流式已提交）、首字节耗时、用量与上游 ID 结果。
+    Succeeded {
+        outcome: Outcome,
+        first_byte_ms: u64,
+        usage: Option<Usage>,
+        upstream_id: UpstreamIdResult,
+    },
+    /// 失败：失败记录、首字节耗时（收到响应头之前失败时为 None）与上游 ID 结果。
+    Failed { failure: FailureRecord, first_byte_ms: Option<u64>, upstream_id: UpstreamIdResult },
 }
 
 fn content_type_of(headers: &HeaderMap) -> String {
@@ -1490,6 +1603,9 @@ fn replay_trace(target: &Target, last: &LastFailure) -> AttemptTrace {
         duration_ms: 0,
         first_byte_ms: None,
         replayed: true,
+        upstream_request_id: None,
+        upstream_id_source: None,
+        upstream_id_candidates: Vec::new(),
     }
 }
 
@@ -1556,9 +1672,12 @@ struct LogContext {
     protocol: Protocol,
     model: String,
     stream: bool,
+    request_id: String,
+    session_key: String,
 }
 
 impl LogContext {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         sink: Option<Arc<dyn LogSink>>,
         redactor: Arc<Redactor>,
@@ -1566,8 +1685,20 @@ impl LogContext {
         protocol: Protocol,
         model: String,
         stream: bool,
+        request_id: String,
+        session_key: String,
     ) -> Self {
-        Self { sink, redactor, started, ts: now_secs() as i64, protocol, model, stream }
+        Self {
+            sink,
+            redactor,
+            started,
+            ts: now_secs() as i64,
+            protocol,
+            model,
+            stream,
+            request_id,
+            session_key,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1601,6 +1732,9 @@ impl LogContext {
                 } else {
                     Some(self.redactor.sanitize(&trace.message))
                 },
+                upstream_request_id: trace.upstream_request_id.clone(),
+                upstream_id_source: trace.upstream_id_source.clone(),
+                upstream_id_candidates: trace.upstream_id_candidates.clone(),
             })
             .collect();
         Some(RequestLog {
@@ -1621,6 +1755,8 @@ impl LogContext {
             losses: loss_labels,
             attempts,
             error: error.map(|text| self.redactor.sanitize(text)),
+            request_id: Some(self.request_id.clone()),
+            session_key: Some(self.session_key.clone()),
         })
     }
 

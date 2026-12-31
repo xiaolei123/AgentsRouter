@@ -1157,3 +1157,118 @@ async fn client_access_key_is_never_forwarded_upstream() {
     assert!(!authorization.contains(KEY), "客户端出口密钥不得转发给上游: {authorization}");
     assert!(!String::from_utf8_lossy(&upstream.body).contains(KEY), "请求体不含客户端密钥");
 }
+
+// ---------- 请求 ID 响应头 ----------
+
+#[tokio::test]
+async fn every_response_carries_local_request_id() {
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/messages", Step::ok(messages_ok()));
+    let port = free_port();
+    let snapshot = snapshot_with(
+        port,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    );
+    let h = start_gateway(snapshot).await;
+    let url = format!("{}{}", h.base, endpoint_path(Protocol::Messages));
+
+    // 成功响应带请求 ID。
+    let response = h
+        .http
+        .post(&url)
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "application/json")
+        .json(&request_body(Protocol::Messages, "shared", false))
+        .send()
+        .await
+        .expect("请求");
+    assert_eq!(response.status(), 200);
+    let request_id =
+        hdr(&response, "x-agents-router-request-id").expect("成功响应带本机请求 ID").to_owned();
+    assert!(request_id.starts_with("req_"), "{request_id}");
+    assert!(
+        hdr(&response, "access-control-expose-headers")
+            .unwrap_or_default()
+            .contains("x-agents-router-request-id"),
+        "请求 ID 头暴露给浏览器"
+    );
+
+    // 早退响应（401 / 404 / 415）也带请求 ID，且各不相同。
+    let no_key = h
+        .http
+        .post(&url)
+        .header("content-type", "application/json")
+        .json(&request_body(Protocol::Messages, "shared", false))
+        .send()
+        .await
+        .expect("未鉴权请求");
+    assert_eq!(no_key.status(), 401);
+    let no_key_id = hdr(&no_key, "x-agents-router-request-id").expect("401 带请求 ID");
+    assert_ne!(no_key_id, request_id);
+
+    let bad_json = h
+        .http
+        .post(&url)
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "text/plain")
+        .body("{}")
+        .send()
+        .await
+        .expect("非 JSON 请求");
+    assert_eq!(bad_json.status(), 415);
+    assert!(hdr(&bad_json, "x-agents-router-request-id").is_some());
+
+    let not_found = h
+        .http
+        .get(format!("{}/v1/unknown", h.base))
+        .header("authorization", format!("Bearer {KEY}"))
+        .send()
+        .await
+        .expect("未知路径");
+    assert_eq!(not_found.status(), 404);
+    assert!(hdr(&not_found, "x-agents-router-request-id").is_some());
+
+    // 未知模型（引擎早退）也带请求 ID。
+    let unknown = h
+        .http
+        .post(&url)
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "application/json")
+        .json(&request_body(Protocol::Messages, "nope", false))
+        .send()
+        .await
+        .expect("未知模型请求");
+    assert_eq!(unknown.status(), 404);
+    assert!(hdr(&unknown, "x-agents-router-request-id").is_some());
+
+    h.gateway.stop().await;
+}
+
+#[tokio::test]
+async fn stream_response_carries_request_id() {
+    let mock = MockUpstream::start().await;
+    mock.always("/a/v1/messages", Step::sse(stream_for(Protocol::Messages)));
+    let port = free_port();
+    let snapshot = snapshot_with(
+        port,
+        vec![vendor("A", 1, &[Protocol::Messages], &mock.url(""))],
+        vec![model("A", "shared")],
+    );
+    let h = start_gateway(snapshot).await;
+    let response = h
+        .http
+        .post(format!("{}{}", h.base, endpoint_path(Protocol::Messages)))
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "application/json")
+        .json(&request_body(Protocol::Messages, "shared", true))
+        .send()
+        .await
+        .expect("流式请求");
+    assert_eq!(response.status(), 200);
+    let request_id =
+        hdr(&response, "x-agents-router-request-id").expect("流式响应带本机请求 ID").to_owned();
+    assert!(request_id.starts_with("req_"), "{request_id}");
+    let _ = response.text().await.expect("读完流");
+    h.gateway.stop().await;
+}
